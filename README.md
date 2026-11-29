@@ -8,7 +8,7 @@
 
 Richdown opens your `.md` files in a rich editor where headings, tables, diagrams, and images are rendered as you type. The line under the caret shows its Markdown, so you always edit the real source. Changes made by AI coding agents show up right away, and you can review them as rendered Markdown instead of raw diffs.
 
-![Richdown rich Markdown editor with rendered headings, quotes, lists, and task checkboxes.](resources/screenshots/rich-editor.png)
+![The Richdown editor: a front matter card with tag chips, a heading, a tip callout, a task list, a rich table with color swatches, and a highlighted code block, with Git change markers beside the line numbers.](resources/screenshots/rich-editor.png)
 
 ## Install
 
@@ -23,17 +23,25 @@ Markdown files open in Richdown from then on. Use the editor title button or `Ri
 ### ✍️ A live preview you can type into
 
 - Headings, emphasis, links, images, quotes, task checkboxes, and code blocks are rendered inline. Click a line to see its Markdown.
-- GitHub alerts (`> [!NOTE]`, `[!WARNING]`, …) and Obsidian callouts, with icons, colors, and folding.
 - YAML front matter is shown as a tidy card with tag chips.
 - Inline code color values such as `#ff0066` get a color swatch, in tables too.
 
-### 📊 Tables, diagrams, and BDD boards
+### 🧜 Mermaid diagrams you can edit by hand
 
-![Richdown rich table with row and column actions.](resources/screenshots/rich-table.png)
+![Richdown's Mermaid editor: source on the left, an editable diagram with a toolbar on the right.](resources/screenshots/mermaid-editor.png)
+
+- Diagrams render inline with fit, zoom, pan, and a full-size view, in a color palette that is easy to read.
+- Open the **Mermaid editor** to work on the source and the drawing side by side. Click a shape to jump to its line, double-click to rename it, and Shift-drag to connect two shapes.
+- Add nodes and subgraphs, change shapes, colors, and direction, or delete elements from the toolbar. This works for flowcharts, sequence, state, class, and ER diagrams. Pie, gantt, journey, timeline, sankey, and quadrant charts get a table editor.
+- Click an inline diagram to edit its source with a live drawing below it. Errors point at the failing line.
+
+### 📊 Rich tables, BDD boards, and callouts
+
+![A Gherkin feature rendered as a board of scenarios, followed by a warning callout and a folded FAQ callout.](resources/screenshots/gherkin-callouts.png)
 
 - **Rich tables**: edit cells directly, add or delete rows and columns, and move around with the keyboard. The Markdown stays a plain table.
-- **Mermaid**: diagrams render inline with fit, zoom, and pan. Edit flowcharts, sequence, state, class, and ER diagrams visually, or edit the source with a live drawing below it.
-- **Gherkin**: `gherkin` and `feature` code blocks become switchable BDD boards.
+- **Gherkin**: `gherkin` and `feature` code blocks become switchable BDD boards of scenarios and steps.
+- **Callouts**: GitHub alerts and Obsidian callouts with their icons and colors; Obsidian callouts fold with `+` / `-`.
 
 ### 🤖 Made for working with AI agents
 
@@ -43,7 +51,7 @@ Markdown files open in Richdown from then on. Use the editor title button or `Ri
 
 ### 🔍 Review changes as rendered Markdown
 
-![Richdown Diff showing Markdown changes side by side as rendered content.](resources/screenshots/rich-diff.png)
+![Richdown Diff in a light theme: an onboarding guide compared with HEAD, with changed list items, table rows, and callouts rendered side by side.](resources/screenshots/rich-diff.png)
 
 - **Richdown Diff** compares your working copy with `HEAD`, side by side and fully rendered.
 - The **Markdown Commits** view in Source Control lists recent commits that changed Markdown. Review a single commit, or everything an agent committed up to `HEAD` in one go.

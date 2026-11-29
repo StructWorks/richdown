@@ -5,7 +5,7 @@ All notable changes to Richdown will be documented in this file.
 ## 0.13.1 - 2026-11-29
 
 - Color values written as inline code (such as `` `#ff0066` `` or `` `rgb(0 128 255)` ``) now show their color swatch inside rich tables, details blocks, and callouts too, not only in regular text.
-- The README is reorganized around what Richdown does, with install links for VS Code, Open VSX, and Orca. Build, test, and release notes moved to `CONTRIBUTING.md`.
+- The README is reorganized around what Richdown does, with install links for VS Code, Open VSX, and Orca. New screenshots show the Mermaid editor, Gherkin boards and callouts, and Richdown Diff. Build, test, and release notes moved to `CONTRIBUTING.md`.
 
 ## 0.13.0 - 2026-11-21
 
