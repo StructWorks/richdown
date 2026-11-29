@@ -210,6 +210,24 @@ describe("table preview DOM", () => {
     expect(cellPreview(dom, 1, 1).textContent).toBe("abc");
   });
 
+  it("shows a color swatch beside a color written as inline code", () => {
+    harness = createPreviewHarness({
+      doc: [
+        "intro",
+        "",
+        "| Name | Color |",
+        "| --- | --- |",
+        "| brand | `#ff8800` |",
+        "",
+      ].join("\n"),
+    });
+    const dom = harness.widget("TablePreviewWidget").toDOM(harness.view);
+
+    const swatch = cellPreview(dom, 1, 1).querySelector(".cm-inline-color-preview");
+    expect(swatch?.title).toBe("#ff8800");
+    expect(cellPreview(dom, 1, 0).querySelector(".cm-inline-color-preview")).toBeNull();
+  });
+
   it("offers row and column actions plus a keyboard hint", () => {
     const { dom } = mount();
     expect(

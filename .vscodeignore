@@ -25,3 +25,5 @@ package-lock.json
 .orca/**
 orca/**
 build/**
+CONTRIBUTING.md
+resources/screenshots/**

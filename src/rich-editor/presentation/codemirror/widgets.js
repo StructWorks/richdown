@@ -177,13 +177,19 @@ export class ColorPreviewWidget extends WidgetType {
   }
 
   toDOM() {
-    const swatch = document.createElement("span");
-    swatch.className = "cm-inline-color-preview";
-    swatch.style.backgroundColor = this.color;
-    swatch.title = this.color;
-    swatch.setAttribute("aria-label", `Color sample ${this.color}`);
-    return swatch;
+    return createColorPreviewElement(this.color);
   }
+}
+
+// Also used by inline previews (table cells, details, callouts), which build
+// their DOM outside CodeMirror's decorations.
+export function createColorPreviewElement(color) {
+  const swatch = document.createElement("span");
+  swatch.className = "cm-inline-color-preview";
+  swatch.style.backgroundColor = color;
+  swatch.title = color;
+  swatch.setAttribute("aria-label", `Color sample ${color}`);
+  return swatch;
 }
 
 function getUnorderedListSymbol(level) {

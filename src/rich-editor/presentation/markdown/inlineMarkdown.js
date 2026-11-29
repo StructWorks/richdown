@@ -4,11 +4,13 @@
 // (details bodies, table cells, image replacements). It intentionally covers a
 // practical subset of Markdown rather than acting as a full parser.
 import { WidgetType } from "@codemirror/view";
+import { findInlineCodeColor } from "../../../markdown/colorCodes.js";
 import {
   findWikilinks,
   isImageTarget,
   wikilinkHref,
 } from "../../../markdown/wikilinks.js";
+import { createColorPreviewElement } from "../codemirror/widgets.js";
 
 export function createInlineMarkdownSupport({
   postMessage,
@@ -80,6 +82,10 @@ export function createInlineMarkdownSupport({
           parent.appendChild(document.createTextNode(match[0]));
         }
       } else if (groups.code !== undefined) {
+        const color = findInlineCodeColor(groups.code);
+        if (color) {
+          parent.appendChild(createColorPreviewElement(color));
+        }
         const code = document.createElement("code");
         code.textContent = groups.code;
         parent.appendChild(code);
