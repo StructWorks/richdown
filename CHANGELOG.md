@@ -2,6 +2,11 @@
 
 All notable changes to Richdown will be documented in this file.
 
+## 0.13.1 - 2026-11-29
+
+- Color values written as inline code (such as `` `#ff0066` `` or `` `rgb(0 128 255)` ``) now show their color swatch inside rich tables, details blocks, and callouts too, not only in regular text.
+- The README is reorganized around what Richdown does, with install links for VS Code, Open VSX, and Orca. Build, test, and release notes moved to `CONTRIBUTING.md`.
+
 ## 0.13.0 - 2026-11-21
 
 - Richdown is now also an Orca plugin. The rich editor opens `.md` and `.markdown` files in Orca's editor tabs with inline previews, rich tables, Mermaid diagrams, Gherkin boards, lint, and formatting; its settings live under the plugin in Orca's Settings. Images are shown as in VS Code (relative paths, `![[embeds]]`, and remote images), read by a small plugin worker. When an agent writes the file while you are typing, both changes are combined line by line. See the Orca section of the README for what differs from VS Code.
