@@ -57856,6 +57856,27 @@ ${rowText}` },
     return MermaidPreviewWidget;
   }
 
+  // src/markdown/colorCodes.js
+  function findInlineCodeColor(code3) {
+    const value = code3.trim();
+    if (isHexColorCode(value)) {
+      return value;
+    }
+    if (!isFunctionalColorCode(value)) {
+      return null;
+    }
+    if (typeof CSS === "undefined" || typeof CSS.supports !== "function") {
+      return null;
+    }
+    return CSS.supports("color", value) ? value : null;
+  }
+  function isHexColorCode(value) {
+    return /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(value);
+  }
+  function isFunctionalColorCode(value) {
+    return /^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\(/i.test(value);
+  }
+
   // src/rich-editor/presentation/codemirror/widgets.js
   var UNORDERED_MARKER_WIDTH_EM = 1.7;
   var LIST_MARKER_GAP_EM = 0.15;
@@ -57989,14 +58010,17 @@ ${rowText}` },
       return other.color === this.color;
     }
     toDOM() {
-      const swatch = document.createElement("span");
-      swatch.className = "cm-inline-color-preview";
-      swatch.style.backgroundColor = this.color;
-      swatch.title = this.color;
-      swatch.setAttribute("aria-label", `Color sample ${this.color}`);
-      return swatch;
+      return createColorPreviewElement(this.color);
     }
   };
+  function createColorPreviewElement(color) {
+    const swatch = document.createElement("span");
+    swatch.className = "cm-inline-color-preview";
+    swatch.style.backgroundColor = color;
+    swatch.title = color;
+    swatch.setAttribute("aria-label", `Color sample ${color}`);
+    return swatch;
+  }
   function getUnorderedListSymbol(level) {
     return ["\u2022", "\u25E6", "\u25AA", "\u2023"][level % 4];
   }
@@ -58669,17 +58693,7 @@ ${rowText}` },
       return false;
     }
     function getInlineCodeColor(source) {
-      const code3 = getInlineCodeText(source).trim();
-      if (isHexColorCode(code3)) {
-        return code3;
-      }
-      if (!isFunctionalColorCode(code3)) {
-        return null;
-      }
-      if (typeof CSS === "undefined" || typeof CSS.supports !== "function") {
-        return null;
-      }
-      return CSS.supports("color", code3) ? code3 : null;
+      return findInlineCodeColor(getInlineCodeText(source));
     }
     function getInlineCodeText(source) {
       const opening3 = source.match(/^`+/)?.[0];
@@ -58687,12 +58701,6 @@ ${rowText}` },
         return source;
       }
       return source.slice(opening3.length, -opening3.length);
-    }
-    function isHexColorCode(value) {
-      return /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(value);
-    }
-    function isFunctionalColorCode(value) {
-      return /^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\(/i.test(value);
     }
     function buildTaskCheckboxes(view2) {
       const builder = new RangeSetBuilder();
@@ -59870,6 +59878,10 @@ ${rowText}` },
             parent.appendChild(document.createTextNode(match2[0]));
           }
         } else if (groups.code !== void 0) {
+          const color = findInlineCodeColor(groups.code);
+          if (color) {
+            parent.appendChild(createColorPreviewElement(color));
+          }
           const code3 = document.createElement("code");
           code3.textContent = groups.code;
           parent.appendChild(code3);

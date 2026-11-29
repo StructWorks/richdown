@@ -13,6 +13,7 @@ import {
   parseListMarker,
   rangeIntersectsRanges,
 } from "../../domain/markdownBlocks.js";
+import { findInlineCodeColor } from "../../../markdown/colorCodes.js";
 import { findWikilinks, isImageTarget } from "../../../markdown/wikilinks.js";
 import { findHiddenHeadingPrefix } from "./headingCursor.js";
 import { isMarkdownMarker } from "./links.js";
@@ -844,17 +845,7 @@ export function createSyntaxPreviewDecorations({
   }
 
   function getInlineCodeColor(source) {
-    const code = getInlineCodeText(source).trim();
-    if (isHexColorCode(code)) {
-      return code;
-    }
-    if (!isFunctionalColorCode(code)) {
-      return null;
-    }
-    if (typeof CSS === "undefined" || typeof CSS.supports !== "function") {
-      return null;
-    }
-    return CSS.supports("color", code) ? code : null;
+    return findInlineCodeColor(getInlineCodeText(source));
   }
 
   function getInlineCodeText(source) {
@@ -863,14 +854,6 @@ export function createSyntaxPreviewDecorations({
       return source;
     }
     return source.slice(opening.length, -opening.length);
-  }
-
-  function isHexColorCode(value) {
-    return /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(value);
-  }
-
-  function isFunctionalColorCode(value) {
-    return /^(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch)\(/i.test(value);
   }
   
   function buildTaskCheckboxes(view) {

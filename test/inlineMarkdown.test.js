@@ -42,6 +42,23 @@ describe("appendInlineMarkdown", () => {
     expect(render("`<br>`").parent.innerHTML).toBe("<code>&lt;br&gt;</code>");
   });
 
+  // Table cells, details and callouts render through here rather than through
+  // the editor decorations, so they need their own color swatch.
+  it("shows a swatch before inline code that is a color", () => {
+    const { parent } = render("brand `#ff8800` and ` #fff `");
+    const swatches = parent.querySelectorAll(".cm-inline-color-preview");
+    expect(Array.from(swatches, (swatch) => swatch.title)).toEqual([
+      "#ff8800",
+      "#fff",
+    ]);
+    expect(swatches[0].nextSibling.outerHTML).toBe("<code>#ff8800</code>");
+  });
+
+  it("shows no swatch for inline code that is not a color", () => {
+    const { parent } = render("`render()` `#ggg` `#12345`");
+    expect(parent.querySelector(".cm-inline-color-preview")).toBeNull();
+  });
+
   it("keeps plain text between constructs", () => {
     const { parent } = render("before **bold** after");
     expect(parent.textContent).toBe("before bold after");
