@@ -68,7 +68,7 @@ export function revealInEditor(view, target) {
   view.dispatch({
     selection: { anchor: range.anchor, head: range.head },
     effects: [
-      EditorView.scrollIntoView(range.from, {
+      EditorView.scrollIntoView(visibleLineStart(view.state.doc, range.from), {
         y: range.heading ? "start" : "center",
       }),
       setRevealHighlight.of(
@@ -82,6 +82,19 @@ export function revealInEditor(view, target) {
     view.focus();
   }
   return true;
+}
+
+// Concealed Markdown markers are laid out at font-size 0, and WebKit reports
+// no rectangle for a position inside them, so CodeMirror silently skips
+// scrolling to the start of a `## Heading` line (iOS, Safari). Aim at the
+// first character after the `#` marks instead, which is on the same line.
+export function visibleLineStart(doc, position) {
+  const line = doc.lineAt(position);
+  if (position !== line.from) {
+    return position;
+  }
+  const marker = line.text.match(/^ {0,3}#{1,6}[ \t]+(?=\S)/);
+  return marker ? position + marker[0].length : position;
 }
 
 function toOffset(doc, position) {

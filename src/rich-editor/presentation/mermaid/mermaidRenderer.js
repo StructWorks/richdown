@@ -144,8 +144,11 @@ function getMermaidSvgPaletteCss() {
     .classGroup rect,
     .stateGroup rect { stroke-width: 1.5px !important; }
     .cluster rect { fill: #f8fafc !important; stroke: #94a3b8 !important; stroke-width: 1.4px !important; stroke-dasharray: 5 4 !important; }
-    .edgeLabel rect,
-    .labelBkg { fill: #f8fafc !important; opacity: 0.96 !important; }
+    .edgeLabel rect { fill: #f8fafc !important; opacity: 0.96 !important; }
+    /* The label box of an HTML label (inside a foreignObject) stays opaque:
+       WebKit paints a translucent box there without the SVG transforms that
+       place it, so edge labels landed at the diagram's top left (iOS). */
+    .labelBkg { background-color: #f8fafc !important; }
     .edgePath .path,
     .flowchart-link,
     .messageLine0,

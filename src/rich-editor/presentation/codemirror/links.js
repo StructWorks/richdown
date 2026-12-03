@@ -113,8 +113,13 @@ function collectLineLinks(text) {
   return links;
 }
 
-// Matches the preview's notion of a focused line: the caret is on it.
+// Matches the preview's notion of a focused line: the caret is on it. In
+// read-only (viewer) mode no line is focused, so a link is hit by its label
+// even on the caret's line, where the Markdown stays concealed.
 function isLineFocused(state, line) {
+  if (state.readOnly) {
+    return false;
+  }
   const { head } = getFocusSelection(state).main;
   return head >= line.from && head <= line.to;
 }
