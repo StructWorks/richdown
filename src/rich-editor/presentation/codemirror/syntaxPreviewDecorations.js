@@ -38,6 +38,7 @@ export function createSyntaxPreviewDecorations({
   postMessage,
   refreshPreviewDecorations,
   wikilinkClassName = () => "cm-wikilink",
+  addInlineMathDecorations = () => {},
 }) {
   const blockLineDecorations = ViewPlugin.fromClass(
     class {
@@ -732,6 +733,7 @@ export function createSyntaxPreviewDecorations({
         addWikilinkDecorations(view.state, line, lineFocused, ranges, imageRanges);
         addReferenceDecorations(view.state, line, lineFocused, ranges, referenceRanges);
         addObsidianDecorations(view.state, line, ranges);
+        addInlineMathDecorations(view.state, line, lineFocused, ranges);
   
         position = line.to + 1;
         if (position > view.state.doc.length) break;

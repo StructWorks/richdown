@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const { execFile } = require('child_process');
 const {
+  containsMathSyntax,
   containsMermaidBlocks,
   createExportImageMap,
   createHtmlExport,
@@ -602,15 +603,17 @@ async function exportMarkdown(context, resource, format) {
           resolveWikilinkPath: name => findWikilinkFile({ uri }, name)
         });
         const includeMermaid = containsMermaidBlocks(markdown);
+        const includeKatex = containsMathSyntax(markdown);
 
         if (format === 'html') {
-          const assets = await copyRichdownExportAssets(context, targetUri, { includeMermaid });
+          const assets = await copyRichdownExportAssets(context, targetUri, { includeMermaid, includeKatex });
           const html = createHtmlExport({
             markdown,
             title,
             settings,
             richEditorScriptHref: assets.richEditorScriptHref,
             mermaidScriptHref: assets.mermaidScriptHref,
+            katexScriptHref: assets.katexScriptHref,
             imageMap,
             colorThemeKind: 'light'
           });
@@ -620,13 +623,14 @@ async function exportMarkdown(context, resource, format) {
           try {
             const tempHtmlPath = path.join(tempDirectory, `${sanitizeExportAssetName(title)}.html`);
             const tempHtmlUri = vscode.Uri.file(tempHtmlPath);
-            const assets = await copyRichdownExportAssets(context, tempHtmlUri, { includeMermaid });
+            const assets = await copyRichdownExportAssets(context, tempHtmlUri, { includeMermaid, includeKatex });
             const html = createHtmlExport({
               markdown,
               title,
               settings,
               richEditorScriptHref: assets.richEditorScriptHref,
               mermaidScriptHref: assets.mermaidScriptHref,
+              katexScriptHref: assets.katexScriptHref,
               imageMap,
               colorThemeKind: 'light'
             });
@@ -701,7 +705,7 @@ function getExportRichEditorSettings() {
   };
 }
 
-async function copyRichdownExportAssets(context, targetUri, { includeMermaid }) {
+async function copyRichdownExportAssets(context, targetUri, { includeMermaid, includeKatex = false }) {
   const assetDirectoryName = `${sanitizeExportAssetName(
     path.basename(targetUri.fsPath, path.extname(targetUri.fsPath))
   )}_assets`;
@@ -722,9 +726,19 @@ async function copyRichdownExportAssets(context, targetUri, { includeMermaid }) 
     mermaidScriptHref = `${encodeURIComponent(assetDirectoryName)}/mermaid.js`;
   }
 
+  let katexScriptHref = '';
+  if (includeKatex) {
+    await fs.promises.copyFile(
+      path.join(context.extensionPath, 'media', 'katex.js'),
+      path.join(assetDirectory, 'katex.js')
+    );
+    katexScriptHref = `${encodeURIComponent(assetDirectoryName)}/katex.js`;
+  }
+
   return {
     richEditorScriptHref: `${encodeURIComponent(assetDirectoryName)}/richEditor.js`,
-    mermaidScriptHref
+    mermaidScriptHref,
+    katexScriptHref
   };
 }
 
@@ -806,6 +820,7 @@ function createRichDiffPanel(context, documentUri, diffData) {
 
 const diffSettingKeys = [
   'richdown.richTheme',
+  'richdown.mathPreview',
   'richdown.mermaidPreview',
   'richdown.mermaidColorized',
   'richdown.mermaidPreviewSize',
@@ -2695,12 +2710,15 @@ function getRichEditorHtml(context, webview, initialText, settings, initialRevea
   const nonce = getNonce();
   const scriptUri = getWebviewMediaUri(context, webview, 'richEditor.js');
   const mermaidScriptUri = getWebviewMediaUri(context, webview, 'mermaid.js');
+  // KaTeX (with its fonts inlined, hence font-src data:) is loaded only when a
+  // document has math.
+  const katexScriptUri = getWebviewMediaUri(context, webview, 'katex.js');
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: http: data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: http: data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; font-src ${webview.cspSource} data:; script-src ${webview.cspSource} 'nonce-${nonce}';">
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -2722,6 +2740,7 @@ function getRichEditorHtml(context, webview, initialText, settings, initialRevea
   <script type="application/json" id="initial-document">${serializeForScript(initialText)}</script>
   <script type="application/json" id="initial-settings">${serializeForScript(settings)}</script>
   <script type="application/json" id="mermaid-script-uri">${serializeForScript(mermaidScriptUri.toString())}</script>
+  <script type="application/json" id="katex-script-uri">${serializeForScript(katexScriptUri.toString())}</script>
   <script type="application/json" id="initial-git-diff">${serializeForScript([])}</script>
   <script type="application/json" id="initial-reveal">${serializeForScript(initialReveal ?? null)}</script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
@@ -2742,13 +2761,14 @@ function getWebviewMediaUri(context, webview, fileName) {
 
 function getRichDiffHtml(context, webview, diffData, settings) {
   const nonce = getNonce();
+  const katexScriptUri = getWebviewMediaUri(context, webview, 'katex.js');
   const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'richDiff.js'));
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: http: data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: http: data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; font-src ${webview.cspSource} data:; script-src ${webview.cspSource} 'nonce-${nonce}';">
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -2769,6 +2789,7 @@ function getRichDiffHtml(context, webview, diffData, settings) {
   <div id="diff" aria-label="Richdown diff"></div>
   <script type="application/json" id="initial-diff">${serializeForScript(diffData)}</script>
   <script type="application/json" id="initial-settings">${serializeForScript(settings)}</script>
+  <script type="application/json" id="katex-script-uri">${serializeForScript(katexScriptUri)}</script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;

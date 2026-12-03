@@ -7,6 +7,7 @@
 //   orca-plugin.json, editor.html, icon.png, LICENSE, README.md
 //   orcaEditor.js   the editor frame (CodeMirror and Richdown), minified
 //   mermaid.js      Mermaid, which the editor loads on demand, minified
+//   katex.js        KaTeX with its fonts, loaded for documents with math
 //   orcaWorker.mjs  the Node worker, bundled but not minified, so the code that
 //                   runs with the user's access reads as written
 //   source/         the files of this repository the bundles are built from,
@@ -57,6 +58,15 @@ export function orcaBundles({ minify = true } = {}) {
       entry: "src/mermaidLoader.js",
       outfile: "mermaid.js",
       options: { format: "iife", minify },
+    },
+    {
+      entry: "src/katexLoader.js",
+      outfile: "katex.js",
+      options: {
+        format: "iife",
+        minify,
+        loader: { ".css": "text", ".woff2": "dataurl" },
+      },
     },
     {
       entry: "src/orcaWorker.js",

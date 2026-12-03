@@ -9,6 +9,7 @@ import { splitMarkdownTableCells } from "../../markdown/tableCells.js";
 import { findWikilinks, isImageTarget, wikilinkHref } from "../../markdown/wikilinks.js";
 import { collectReferences, normalizeReferenceLabel } from "../../markdown/references.js";
 import { findComments, findTags } from "../../markdown/obsidian.js";
+import { findInlineMath, findMathBlocks } from "../../markdown/math.js";
 
 const LANGUAGE_ALIASES = new Map([
   ["bf", "brainfuck"],
@@ -90,8 +91,20 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     collectTableMeta(lines, meta);
     collectCalloutMeta(lines, meta);
     collectCommentMeta(lines, meta);
+    collectMathMeta(lines, meta);
     meta.references = collectReferences(lines);
     return meta;
+  }
+
+  // A math block draws its formula on its first row; the rows after it show
+  // the TeX, so a changed line of a formula still shows as a changed row.
+  function collectMathMeta(lines, meta) {
+    for (const block of findMathBlocks(lines)) {
+      meta.set(block.fromLine + 1, { kind: "math", role: "open", tex: block.tex });
+      for (let index = block.fromLine + 1; index <= block.toLine; index += 1) {
+        meta.set(index + 1, { kind: "math", role: "source" });
+      }
+    }
   }
 
   // Lines an Obsidian %% comment runs over are drawn faded as written; a
@@ -236,6 +249,12 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
       return renderCodeFence(text, meta);
     }
 
+    if (meta?.kind === "math") {
+      return meta.role === "open"
+        ? `<div class="rdiff-math-block">${mathElement(meta.tex, text, true)}</div>`
+        : `<span class="rdiff-math-source">${escapeHtml(text)}</span>`;
+    }
+
     if (meta?.kind === "comment") {
       return `<span class="rdiff-comment">${escapeHtml(text)}</span>`;
     }
@@ -370,7 +389,29 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     return html + escapeHtml(text.slice(position, to));
   }
 
+  // A formula for the diff webview to draw with KaTeX (see richDiff.js);
+  // until then, or without KaTeX, it shows its Markdown.
+  function mathElement(tex, source, displayMode) {
+    return `<span class="rdiff-math" data-tex="${escapeAttribute(tex)}"${displayMode ? ' data-display="true"' : ""}>${escapeHtml(source)}</span>`;
+  }
+
+  // Inline math first, so its "_" and "*" are not read as emphasis.
   function renderInlineMarkdown(text, references = null) {
+    const formulas = text.includes("$") ? findInlineMath(text) : [];
+    if (formulas.length === 0) {
+      return renderInlineMarkdownText(text, references);
+    }
+    let html = "";
+    let position = 0;
+    for (const formula of formulas) {
+      html += renderInlineMarkdownText(text.slice(position, formula.from), references);
+      html += mathElement(formula.tex, text.slice(formula.from, formula.to), false);
+      position = formula.to;
+    }
+    return html + renderInlineMarkdownText(text.slice(position), references);
+  }
+
+  function renderInlineMarkdownText(text, references = null) {
     const tags = text.includes("#") ? findTags(text) : [];
     const pattern =
       /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|==(?<highlight>[^=\s](?:[^=]*?[^=\s])?)==|%%(?<comment>.*?)%%|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|__(?<boldUnderscore>[^_]+)__|\*(?<italicStar>[^*\s][^*]*?)\*|_(?<italicUnderscore>[^_\s][^_]*?)_|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\^\[(?<inlineFootnote>[^\]]+)\]|\[\^(?<footnoteRef>[^\]\s]+)\]|\[(?<refText>[^\]]+)\](?:\[(?<refLabel>[^\]]*)\]|(?![([:]))|(?<bareUrl>https?:\/\/[^\s<>"')\]]+)/g;

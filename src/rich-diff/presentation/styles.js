@@ -195,6 +195,18 @@ export function injectStyles() {
     .rdiff-wikilink {
       color: var(--rip-link);
     }
+    .rdiff-math-block {
+      padding: 2px 0;
+      overflow-x: auto;
+    }
+    .rdiff-math-source {
+      color: var(--rip-muted);
+      font-family: var(--vscode-editor-font-family, monospace);
+      font-size: 0.9em;
+    }
+    .rdiff-math.cm-math-error {
+      text-decoration: underline wavy var(--rip-danger, #f14c4c);
+    }
     .rdiff-highlight {
       border-radius: 3px;
       padding: 0 0.1em;

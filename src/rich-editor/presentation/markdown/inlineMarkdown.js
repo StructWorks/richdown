@@ -7,6 +7,7 @@ import { WidgetType } from "@codemirror/view";
 import { findInlineCodeColor } from "../../../markdown/colorCodes.js";
 import { normalizeReferenceLabel } from "../../../markdown/references.js";
 import { findTags } from "../../../markdown/obsidian.js";
+import { findInlineMath } from "../../../markdown/math.js";
 import {
   findWikilinks,
   isImageTarget,
@@ -23,6 +24,9 @@ export function createInlineMarkdownSupport({
   // move to a footnote, for references inside tables, callouts and details.
   getReferenceIndex = () => null,
   revealFootnote = () => {},
+  // Draws a formula into an element (math/mathRenderer.js), or null when
+  // math is not drawn.
+  getMathRenderer = () => null,
 }) {
   // Text between the inline constructs, with Obsidian #tags drawn as chips.
   function appendPlainText(parent, text, from, to, tags) {
@@ -74,7 +78,30 @@ export function createInlineMarkdownSupport({
     return true;
   }
 
+  // Inline math first, so its "_" and "*" are not read as emphasis.
   function appendInlineMarkdown(parent, text, options = {}) {
+    const renderer = text.includes("$") ? getMathRenderer() : null;
+    const formulas = renderer ? findInlineMath(text) : [];
+    if (formulas.length === 0) {
+      appendInlineMarkdownText(parent, text, options);
+      return;
+    }
+    let position = 0;
+    for (const formula of formulas) {
+      appendInlineMarkdownText(parent, text.slice(position, formula.from), options);
+      const element = document.createElement("span");
+      element.className = "cm-math cm-math-inline";
+      renderer.render(element, formula.tex, {
+        source: text.slice(formula.from, formula.to),
+        onRendered: options.onImageReady,
+      });
+      parent.appendChild(element);
+      position = formula.to;
+    }
+    appendInlineMarkdownText(parent, text.slice(position), options);
+  }
+
+  function appendInlineMarkdownText(parent, text, options = {}) {
     // A small token scanner is enough here because the editor source remains the
     // canonical Markdown. Full document parsing is handled elsewhere by
     // CodeMirror/Lezer.

@@ -6,7 +6,7 @@ import globals from "globals";
 //     src/host; the Orca plugin worker (ESM, node globals): src/orcaWorker.js,
 //     src/orca-worker
 //   - webview code (ESM, browser globals): src/richEditor.js, src/richDiff.js,
-//     src/mermaidLoader.js, the Orca editor entry src/orcaEditor.js, and
+//     src/mermaidLoader.js, src/katexLoader.js, the Orca editor entry src/orcaEditor.js, and
 //     everything under src/rich-editor and src/rich-diff
 //   - tests and tooling (ESM, node globals, jsdom in some suites)
 // media/*.js and build/ (the Orca plugin) are generated and never linted.
@@ -73,6 +73,7 @@ export default [
       "src/orcaEditor.js",
       "src/richDiff.js",
       "src/mermaidLoader.js",
+      "src/katexLoader.js",
       "src/markdown/**/*.js",
       "src/rich-editor/**/*.js",
       "src/rich-diff/**/*.js",

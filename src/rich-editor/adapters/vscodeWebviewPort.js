@@ -30,6 +30,7 @@ export function createVsCodeEditorHost() {
       document: readJsonScript("initial-document", ""),
       settings: readJsonScript("initial-settings", {}),
       mermaidScriptUri: readJsonScript("mermaid-script-uri", ""),
+      katexScriptUri: readJsonScript("katex-script-uri", ""),
       gitDiffChanges: readJsonScript("initial-git-diff", []),
       imageMap: readJsonScript("initial-image-map", {}),
       reveal: readJsonScript("initial-reveal", null),

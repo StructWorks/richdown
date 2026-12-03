@@ -10,6 +10,7 @@
 // host sends each file's text when it is selected. Added and deleted files
 // have only one side and render as a single pane.
 import hljs from "highlight.js/lib/core";
+import { createMathRenderer } from "./rich-editor/presentation/math/mathRenderer.js";
 import bashLanguage from "highlight.js/lib/languages/bash";
 import brainfuckLanguage from "highlight.js/lib/languages/brainfuck";
 import cLanguage from "highlight.js/lib/languages/c";
@@ -185,6 +186,11 @@ const initialDiff = JSON.parse(
 const initialSettings = JSON.parse(
   document.querySelector("#initial-settings").textContent,
 );
+// KaTeX is loaded the first time a diff has math to draw.
+const mathRenderer = createMathRenderer({
+  katexScriptUri: readJsonScript("katex-script-uri", ""),
+});
+let mathPreview = initialSettings?.mathPreview !== false;
 
 let commitView = normalizeCommitView(initialDiff.commitView);
 let selectedFileId = commitView ? getInitialFileId(initialDiff) : null;
@@ -229,6 +235,9 @@ window.addEventListener("message", (event) => {
   }
 
   if (event.data.type === "settings") {
+    if (typeof event.data.settings?.mathPreview === "boolean") {
+      mathPreview = event.data.settings.mathPreview;
+    }
     settings = normalizeSettings({
       ...settings,
       ...event.data.settings,
@@ -400,6 +409,7 @@ function renderDiff() {
   if (!commitView) {
     root.innerHTML = renderDiffShell();
     resolveImages();
+    renderMath();
     return;
   }
 
@@ -419,6 +429,27 @@ function renderDiff() {
   } else {
     main.innerHTML = renderDiffShell();
     resolveImages();
+    renderMath();
+  }
+}
+
+function renderMath() {
+  if (!mathPreview) {
+    return;
+  }
+  root.querySelectorAll("[data-tex]").forEach((element) => {
+    mathRenderer.render(element, element.dataset.tex, {
+      displayMode: element.dataset.display === "true",
+      source: element.textContent,
+    });
+  });
+}
+
+function readJsonScript(id, fallback) {
+  try {
+    return JSON.parse(document.querySelector(`#${id}`)?.textContent ?? "null") ?? fallback;
+  } catch (error) {
+    return fallback;
   }
 }
 

@@ -35,6 +35,8 @@ import { isOnEdgeVisualLine } from "./tableKeymap.js";
 import { createWhitespaceMarkers } from "./whitespaceMarkers.js";
 import { createFootnoteSectionField, referenceIndexField } from "./referenceLinks.js";
 import { obsidianCommentField } from "./obsidianSyntax.js";
+import { createMathPreview } from "../math/mathPreview.js";
+import { createMathRenderer } from "../math/mathRenderer.js";
 
 export function createPreviewExtensions({
   appendInlineMarkdown,
@@ -48,6 +50,8 @@ export function createPreviewExtensions({
   getSettings,
   wikilinkClassName,
   exportMode = false,
+  katexScriptUri = "",
+  mathRenderer = createMathRenderer({ katexScriptUri }),
 }) {
   let previewDecorationRevision = 0;
 
@@ -129,10 +133,18 @@ export function createPreviewExtensions({
     postMessage,
     refreshPreviewDecorations,
     wikilinkClassName,
+    addInlineMathDecorations: (...args) => mathPreview.addInlineMathDecorations(...args),
   });
   
   const isRefreshTransaction = (transaction) =>
     transaction.effects.some((effect) => effect.is(refreshPreviewDecorations));
+
+  const mathPreview = createMathPreview({
+    renderer: mathRenderer,
+    isEnabled: () => getSettings().mathPreview !== false,
+    isRefresh: isRefreshTransaction,
+    requestEditorMeasure,
+  });
 
   const whitespaceMarkers = createWhitespaceMarkers({
     isEnabled: () => getSettings().showWhitespace === true,
@@ -759,6 +771,7 @@ export function createPreviewExtensions({
     const ranges = [
       ...getPreviewedDetailsRanges(state),
       ...getPreviewedCalloutBlocks(state).map((block) => ({ from: block.from, to: block.to })),
+      ...mathPreview.previewedBlocks(state).map((block) => ({ from: block.from, to: block.to })),
     ];
     const frontmatterBlock = findFrontmatterBlock(state.doc);
     if (frontmatterBlock) {
@@ -1180,6 +1193,10 @@ export function createPreviewExtensions({
     if (callout) {
       return sourceEntry(callout);
     }
+    const math = mathPreview.findBlockEntry(state, neighbor, forward);
+    if (math) {
+      return math;
+    }
     const detailsEdit = getActiveDetailsEdit(state);
     const details = findDetailsBlocks(state.doc).find(
       (block) => touches(block) && detailsEdit?.from !== block.from,
@@ -1260,6 +1277,7 @@ export function createPreviewExtensions({
     extensions: [
       referenceIndexField,
       obsidianCommentField,
+      mathPreview.mathBlockField,
       ...(exportMode ? [createFootnoteSectionField({ appendInlineMarkdown })] : []),
       frontmatterDecorationField,
       detailsDecorationField,

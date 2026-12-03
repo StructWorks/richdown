@@ -33,6 +33,7 @@ async function start() {
     format: (text) => formatMarkdown(text, formatRules),
     parseLinkFragment,
     mermaidScriptUri: new URL("./mermaid.js", document.baseURI).href,
+    katexScriptUri: new URL("./katex.js", document.baseURI).href,
   });
   installEditorHost(host);
   await import("./richEditor.js");

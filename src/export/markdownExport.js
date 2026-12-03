@@ -15,6 +15,7 @@ function createHtmlExport({
   settings,
   richEditorScriptHref,
   mermaidScriptHref = "",
+  katexScriptHref = "",
   imageMap = {},
   colorThemeKind = "dark",
 }) {
@@ -44,6 +45,7 @@ function createHtmlExport({
   <script type="application/json" id="initial-document">${serializeForScript(markdown || "")}</script>
   <script type="application/json" id="initial-settings">${serializeForScript(exportSettings)}</script>
   <script type="application/json" id="mermaid-script-uri">${serializeForScript(mermaidScriptHref || "")}</script>
+  <script type="application/json" id="katex-script-uri">${serializeForScript(katexScriptHref || "")}</script>
   <script type="application/json" id="initial-git-diff">${serializeForScript([])}</script>
   <script type="application/json" id="initial-image-map">${serializeForScript(imageMap)}</script>
   <script type="application/json" id="initial-runtime">${serializeForScript({ exportMode: true })}</script>
@@ -204,6 +206,20 @@ async function writePdfExport({
   }
 }
 
+// Whether an export needs KaTeX: the same rules as the editor's
+// (src/markdown/math.js), which is an ES module the extension host cannot
+// load, so this is a quick check that may say yes too often but never no
+// for a document with math.
+function containsMathSyntax(markdown) {
+  const text = String(markdown || "");
+  return (
+    /(^|[\r\n])[\t ]{0,3}(?:`{3,}|~{3,})\s*math\b/i.test(text) ||
+    /\$\$/.test(text) ||
+    /(^|[^\\$])\$(?![\s$])[^\r\n$]*[^\s\\$]\$(?![\p{L}\p{N}])/u.test(text) ||
+    /\$`[^`\r\n]+`\$/.test(text)
+  );
+}
+
 function containsMermaidBlocks(markdown) {
   return /(^|[\r\n])[\t ]*(?:`{3,}|~{3,}|:{3,})\s*mermaid\b/i.test(
     markdown || "",
@@ -273,8 +289,11 @@ async function waitForRichdownExportReady(client, timeoutMs) {
         const renderedMermaid = mermaidPreviews.filter((preview) => preview.querySelector("svg")).length;
         const erroredMermaid = mermaidPreviews.filter((preview) => preview.querySelector(".cm-mermaid-error")).length;
         const pendingMermaid = mermaidPreviews.filter((preview) => preview.querySelector(".cm-mermaid-status")).length;
+        // Formulas show their source with cm-math-pending until KaTeX draws them.
+        const pendingMath = document.querySelectorAll(".cm-math-pending").length;
         const ready =
           editorReady &&
+          pendingMath === 0 &&
           (mermaidPreviews.length === 0 ||
             renderedMermaid + erroredMermaid >= mermaidPreviews.length);
 
@@ -284,6 +303,7 @@ async function waitForRichdownExportReady(client, timeoutMs) {
           renderedMermaid,
           erroredMermaid,
           pendingMermaid,
+          pendingMath,
           ready,
         };
       }
@@ -1284,6 +1304,7 @@ function escapeAttribute(value) {
 }
 
 module.exports = {
+  containsMathSyntax,
   containsMermaidBlocks,
   createExportImageMap,
   createHtmlExport,

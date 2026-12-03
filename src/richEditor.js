@@ -56,6 +56,7 @@ import { createPreviewExtensions } from "./rich-editor/presentation/codemirror/p
 import { createChatEditsBanner } from "./rich-editor/presentation/chatEdits/chatEditsBanner.js";
 import { createFallbackEditor } from "./rich-editor/presentation/fallback/fallbackEditor.js";
 import { createInlineMarkdownSupport } from "./rich-editor/presentation/markdown/inlineMarkdown.js";
+import { createMathRenderer } from "./rich-editor/presentation/math/mathRenderer.js";
 import { createOutlineNavigation } from "./rich-editor/presentation/outline/outlineNavigation.js";
 import {
   revealHighlightField,
@@ -83,6 +84,7 @@ const root = document.querySelector("#editor");
 const initialDocument = host.initial.document ?? "";
 const initialSettings = host.initial.settings ?? {};
 const mermaidScriptUri = host.initial.mermaidScriptUri ?? "";
+const katexScriptUri = host.initial.katexScriptUri ?? "";
 const initialGitDiffChanges = host.initial.gitDiffChanges ?? [];
 const exportImageMap = host.initial.imageMap ?? {};
 const initialReveal = host.initial.reveal ?? null;
@@ -124,6 +126,8 @@ const wikilinkResolver = createWikilinkResolver({
   },
   onChange: () => previewExtensions.refreshInline(view),
 });
+// KaTeX is only loaded once a formula is drawn.
+const mathRenderer = createMathRenderer({ katexScriptUri });
 const inlineMarkdown = createInlineMarkdownSupport({
   postMessage: (message) => host.postMessage(message),
   requestEditorMeasure,
@@ -137,6 +141,7 @@ const inlineMarkdown = createInlineMarkdownSupport({
       revealFootnote(view, footnoteTarget(view.state, key, false));
     }
   },
+  getMathRenderer: () => (settings.mathPreview ? mathRenderer : null),
 });
 const {
   appendInlineMarkdown,
@@ -161,6 +166,7 @@ const previewExtensions = createPreviewExtensions({
   getSettings: () => settings,
   wikilinkClassName,
   exportMode,
+  mathRenderer,
 });
 
 

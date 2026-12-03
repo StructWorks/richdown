@@ -52,10 +52,11 @@
     "vscode:prepublish": "npm run build:all",
     "build": "esbuild src/richEditor.js --bundle --format=iife --outfile=media/richEditor.js",
     "build:mermaid": "esbuild src/mermaidLoader.js --bundle --format=iife --outfile=media/mermaid.js",
+    "build:katex": "esbuild src/katexLoader.js --bundle --format=iife --loader:.css=text --loader:.woff2=dataurl --outfile=media/katex.js",
     "build:diff": "esbuild src/richDiff.js --bundle --format=iife --outfile=media/richDiff.js",
     "build:orca": "node scripts/build-orca-plugin.mjs",
     "publish:orca": "node scripts/publish-orca-plugin.mjs",
-    "build:all": "npm run build && npm run build:mermaid && npm run build:diff",
+    "build:all": "npm run build && npm run build:mermaid && npm run build:katex && npm run build:diff",
     "generate:schema": "node scripts/generate-config-schema.mjs",
     "package:vsix": "vsce package",
     "test": "vitest run",
@@ -504,6 +505,7 @@
   },
   "dependencies": {
     "highlight.js": "^11.11.1",
+    "katex": "^0.16.46",
     "mermaid": "^11.15.0"
   }
 }

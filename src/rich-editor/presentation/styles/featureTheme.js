@@ -39,6 +39,35 @@ export function createFeatureThemeExtension() {
       color: "var(--rip-whitespace)",
       pointerEvents: "none",
     },
+    // Math (KaTeX).
+    ".cm-math-inline": {
+      padding: "0 0.06em",
+    },
+    ".cm-math-block": {
+      display: "block",
+      padding: "0.35em 0",
+      overflowX: "auto",
+      overflowY: "hidden",
+      textAlign: "center",
+      cursor: "text",
+    },
+    ".cm-math-block .katex-display": {
+      margin: "0.2em 0",
+    },
+    ".cm-math-source": {
+      color: "var(--rip-syntax-purple)",
+    },
+    ".cm-math-pending": {
+      color: "var(--rip-muted)",
+      fontFamily: "var(--vscode-editor-font-family, monospace)",
+    },
+    ".cm-math-error": {
+      color: "var(--rip-danger)",
+      fontFamily: "var(--vscode-editor-font-family, monospace)",
+      textDecorationLine: "underline",
+      textDecorationStyle: "wavy",
+      textDecorationColor: "var(--rip-danger)",
+    },
     // Obsidian highlights, comments and tags.
     ".cm-highlight": {
       borderRadius: "3px",
