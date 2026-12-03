@@ -1182,6 +1182,9 @@ function runGitCommand(gitPath, cwd, args, { input = '' } = {}) {
       }
       resolve(stdout);
     });
+    // Git may exit before reading its input (or need none); a write to the
+    // closed pipe must not become an unhandled error in the extension host.
+    child.stdin?.on('error', () => {});
     child.stdin?.end(input);
   });
 }

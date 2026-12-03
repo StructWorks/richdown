@@ -15,6 +15,7 @@ function runGit(cwd, args, { input = "" } = {}) {
     const child = execFile("git", args, { cwd, encoding: "utf8" }, (error, stdout) =>
       error ? reject(error) : resolve(stdout),
     );
+    child.stdin.on("error", () => {});
     child.stdin.end(input);
   });
 }
@@ -258,10 +259,12 @@ describe.skipIf(!isGitAvailable())("AI review marks in VS Code", () => {
     await vi.waitFor(() => expect(lastMarks(postMessage)).toHaveLength(2));
   });
 
-  it("runs no Git in a workspace that is not trusted", async () => {
+  it("runs no Git and writes no reviews in a workspace that is not trusted", async () => {
     fake.vscode.workspace.isTrusted = false;
-    const { postMessage } = openGuide();
+    const { postMessage, document } = openGuide();
     await vi.waitFor(() => expect(lastMarks(postMessage)).toEqual([]));
+    await fake.commands.get("richdown.markAiReviewed")(document.uri);
+    expect(fs.existsSync(path.join(repo, ".richdown"))).toBe(false);
   });
 
   it("reads extra agent names from the settings and refreshes when HEAD moves", async () => {

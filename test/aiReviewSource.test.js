@@ -15,6 +15,7 @@ function runGit(cwd, args, { input = "" } = {}) {
     const child = execFile("git", args, { cwd, encoding: "utf8" }, (error, stdout) =>
       error ? reject(error) : resolve(stdout),
     );
+    child.stdin.on("error", () => {});
     child.stdin.end(input);
   });
 }

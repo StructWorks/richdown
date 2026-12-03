@@ -94,7 +94,9 @@ function createAiReviewController(
     const texts = (Array.isArray(lineTexts) ? lineTexts : []).filter(
       (text) => typeof text === "string" && !isBlankLine(text),
     );
-    if (texts.length === 0 || document?.uri?.scheme !== "file") {
+    // The same gate as computing the marks: off, or an untrusted workspace,
+    // writes nothing.
+    if (texts.length === 0 || document?.uri?.scheme !== "file" || !readSettings().enabled) {
       return 0;
     }
     const uriKey = document.uri.toString();
