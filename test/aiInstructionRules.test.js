@@ -89,12 +89,21 @@ describe("AI instruction file targeting", () => {
   it("matches custom names and globs, ignoring case and a leading ./", () => {
     expect(matchesAiInstructionFile("/work/docs/agents/a.md", ["docs/agents/*.md"])).toBe(true);
     expect(matchesAiInstructionFile("/work/docs/agents/x/a.md", ["docs/agents/*.md"])).toBe(false);
-    // Patterns come from the repository: runs of ** are collapsed, and long or
-    // broken patterns match nothing instead of throwing.
+    // Patterns come from the repository: they are matched without regular
+    // expressions, and long or broken patterns match nothing.
     expect(matchesAiInstructionFile("/work/a/b/c.md", ["**/**/**/**/**/**/**/**/c.md"])).toBe(true);
+    expect(matchesAiInstructionFile("/work/a/b/c.md", ["a/**/c.md", "x/**/c.md"])).toBe(true);
     expect(matchesAiInstructionFile("/work/a.md", ["{a,b.md"])).toBe(false);
+    expect(matchesAiInstructionFile("/work/b.md", ["{a,b}.md"])).toBe(true);
     expect(matchesAiInstructionFile("/work/a.md", [`${"a*".repeat(200)}.md`])).toBe(false);
-    expect(matchesAiInstructionFile("/work/aaaa.md", ["a*a*a*a*a*a*a*a*a*.md"])).toBe(false);
+    expect(matchesAiInstructionFile("/work/aaaaaaaaa.md", ["a*a*a*a*a*a*a*a*a*.md"])).toBe(true);
+    expect(matchesAiInstructionFile("/work/x.md", ["{a,b}{c,d}{e,f}{g,h}{i,j}{k,l}.md"])).toBe(false);
+    // A path that would make a backtracking matcher blow up returns at once.
+    const started = Date.now();
+    expect(
+      matchesAiInstructionFile(`/${"a".repeat(200)}b.md`, ["*a*a*a*a*a*a*a*a*a*a*a*a*a*a*c.md"]),
+    ).toBe(false);
+    expect(Date.now() - started).toBeLessThan(200);
     expect(matchesAiInstructionFile("/work/docs/agents/x/a.md", ["./docs/**/*.md"])).toBe(true);
     expect(matchesAiInstructionFile("/work/Prompt.MD", ["prompt.md"])).toBe(true);
     expect(matchesAiInstructionFile("/work/a+b.md", ["a+b.md"])).toBe(true);

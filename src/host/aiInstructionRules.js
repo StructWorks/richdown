@@ -109,63 +109,136 @@ function parentPath(filePath) {
   return joinPath(filePath, "..");
 }
 
+// Glob patterns come from .richdownrc.json in the repository, so they are
+// matched without regular expressions, in time bounded by the sizes of the
+// pattern and the path: braces are expanded (to at most MAX_GLOB_EXPANSIONS
+// patterns), "**" segments are matched over path segments with a memo, and
+// "*" and "?" within a segment by a wildcard scan that never backtracks more
+// than once per star.
 const MAX_GLOB_LENGTH = 256;
-// With at most this many wildcards the expression's backtracking stays
-// bounded by a small power of the path length.
-const MAX_GLOB_WILDCARDS = 8;
-const NEVER_MATCHES = /(?!)/;
+const MAX_GLOB_EXPANSIONS = 32;
+const MAX_PATH_SEGMENTS = 64;
 
-function globToRegExp(pattern) {
+// A pattern as lists of lower-case segments, one list per brace expansion;
+// an empty list for a pattern that cannot match.
+function compileGlob(pattern) {
   const key = String(pattern);
   if (globCache.has(key)) {
     return globCache.get(key);
   }
-  // Patterns come from .richdownrc.json in the repository. Runs of "**/" and
-  // "*" are collapsed and long patterns refused, so a pattern cannot build an
-  // expression that backtracks for long (patterns with more than a few
-  // wildcards match nothing).
-  const glob = toSlashes(key)
-    .replace(/^\.\//, "")
-    .replace(/^\/+/, "")
-    .replace(/(?:\*\*\/)+/g, "**/")
-    .replace(/\*{3,}/g, "**");
-  if (glob.length > MAX_GLOB_LENGTH || (glob.match(/[*?]/g)?.length ?? 0) > MAX_GLOB_WILDCARDS) {
-    globCache.set(key, NEVER_MATCHES);
-    return NEVER_MATCHES;
+  const glob = toSlashes(key).replace(/^\.\//, "").replace(/^\/+/, "").toLowerCase();
+  const compiled =
+    glob.length > MAX_GLOB_LENGTH
+      ? []
+      : expandBraces(glob).map((expanded) =>
+          expanded
+            .split("/")
+            .filter((segment) => segment !== "")
+            // "***" is "**"; repeated "**" segments are one.
+            .map((segment) => (/^\*{2,}$/.test(segment) ? "**" : segment.replace(/\*{2,}/g, "*")))
+            .filter((segment, index, all) => !(segment === "**" && all[index - 1] === "**")),
+        );
+  globCache.set(key, compiled);
+  return compiled;
+}
+
+// "{a,b}x{c,d}" -> ["axc", "axd", "bxc", "bxd"]; an unbalanced or too large
+// expansion yields nothing.
+function expandBraces(glob) {
+  let results = [""];
+  let index = 0;
+  while (index < glob.length) {
+    const open = glob.indexOf("{", index);
+    if (open < 0) {
+      results = results.map((prefix) => prefix + glob.slice(index));
+      break;
+    }
+    const close = glob.indexOf("}", open);
+    if (close < 0 || glob.slice(open + 1, close).includes("{")) {
+      return [];
+    }
+    const literal = glob.slice(index, open);
+    const options = glob.slice(open + 1, close).split(",");
+    if (results.length * options.length > MAX_GLOB_EXPANSIONS) {
+      return [];
+    }
+    results = results.flatMap((prefix) => options.map((option) => prefix + literal + option));
+    index = close + 1;
   }
-  let source = "";
-  let inBraces = false;
-  for (let index = 0; index < glob.length; index += 1) {
-    const character = glob[index];
-    if (character === "*" && glob[index + 1] === "*") {
-      const slash = glob[index + 2] === "/";
-      source += slash ? "(?:[^/]*/)*" : ".*";
-      index += slash ? 2 : 1;
-    } else if (character === "*") {
-      source += "[^/]*";
-    } else if (character === "?") {
-      source += "[^/]";
-    } else if (character === "{") {
-      inBraces = true;
-      source += "(?:";
-    } else if (character === "}" && inBraces) {
-      inBraces = false;
-      source += ")";
-    } else if (character === "," && inBraces) {
-      source += "|";
+  return results.some((result) => result.includes("}")) ? [] : results;
+}
+
+// Whether `text` matches a segment pattern of "*" and "?".
+function matchSegment(pattern, text) {
+  let p = 0;
+  let t = 0;
+  let star = -1;
+  let resume = 0;
+  while (t < text.length) {
+    if (p < pattern.length && (pattern[p] === "?" || pattern[p] === text[t])) {
+      p += 1;
+      t += 1;
+    } else if (p < pattern.length && pattern[p] === "*") {
+      star = p;
+      resume = t;
+      p += 1;
+    } else if (star >= 0) {
+      p = star + 1;
+      resume += 1;
+      t = resume;
     } else {
-      source += character.replace(/[.+^$|()[\]\\]/g, "\\$&");
+      return false;
     }
   }
-  let expression;
-  try {
-    expression = new RegExp(`(?:^|/)${source}$`, "i");
-  } catch (error) {
-    // An unbalanced pattern such as "{a,b" matches nothing.
-    expression = NEVER_MATCHES;
+  while (p < pattern.length && pattern[p] === "*") {
+    p += 1;
   }
-  globCache.set(key, expression);
-  return expression;
+  return p === pattern.length;
+}
+
+// Whether the path segments from `start` on match the pattern segments.
+function matchSegments(patternSegments, pathSegments, start) {
+  const memo = new Map();
+  const visit = (p, s) => {
+    const key = p * (pathSegments.length + 1) + s;
+    if (memo.has(key)) {
+      return memo.get(key);
+    }
+    let result;
+    if (p === patternSegments.length) {
+      result = s === pathSegments.length;
+    } else if (patternSegments[p] === "**") {
+      result = visit(p + 1, s) || (s < pathSegments.length && visit(p, s + 1));
+    } else {
+      result =
+        s < pathSegments.length &&
+        matchSegment(patternSegments[p], pathSegments[s]) &&
+        visit(p + 1, s + 1);
+    }
+    memo.set(key, result);
+    return result;
+  };
+  return visit(0, start);
+}
+
+// A pattern matches the end of the path: "CLAUDE.md" any file of that name,
+// ".github/copilot-instructions.md" that file in any folder.
+function matchesGlob(pattern, filePath) {
+  const pathSegments = toSlashes(filePath).toLowerCase().split("/").filter(Boolean);
+  if (pathSegments.length === 0 || pathSegments.length > MAX_PATH_SEGMENTS) {
+    return false;
+  }
+  return compileGlob(pattern).some((patternSegments) => {
+    if (patternSegments.length === 0) {
+      return false;
+    }
+    for (let start = 0; start < pathSegments.length; start += 1) {
+      if (matchSegments(patternSegments, pathSegments, start)) {
+        return true;
+      }
+    }
+    return false;
+  });
 }
 
 function matchesAiInstructionFile(filePath, patterns = defaultAiInstructionFiles) {
@@ -177,7 +250,7 @@ function matchesAiInstructionFile(filePath, patterns = defaultAiInstructionFiles
     (pattern) =>
       typeof pattern === "string" &&
       pattern.trim() !== "" &&
-      globToRegExp(pattern.trim()).test(normalized),
+      matchesGlob(pattern.trim(), normalized),
   );
 }
 
