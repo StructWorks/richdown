@@ -102,25 +102,26 @@ export async function createOrcaEditorHost({
     }
     return orca.plugin.request(name, input, { timeoutMs: requestTimeoutMs });
   };
+  const locateDocument = () => {
+    documentLocation ??= requestWorker("richdown.locateDocument", {
+      fingerprint: fingerprintText(openedText),
+      byteLength: new TextEncoder().encode(openedText).length,
+    }).then(
+      (location) => ({
+        documentPaths: location?.documentPaths ?? [],
+        workspaceRoot: location?.workspaceRoot ?? null,
+      }),
+      (error) => {
+        console.warn("[Richdown] Could not find the open file", error);
+        documentLocation = null;
+        return { documentPaths: [], workspaceRoot: null };
+      },
+    );
+    return documentLocation;
+  };
   const imageLoader = createOrcaImageLoader({
     request: requestWorker,
-    locateDocument: () => {
-      documentLocation ??= requestWorker("richdown.locateDocument", {
-        fingerprint: fingerprintText(openedText),
-        byteLength: new TextEncoder().encode(openedText).length,
-      }).then(
-        (location) => ({
-          documentPaths: location?.documentPaths ?? [],
-          workspaceRoot: location?.workspaceRoot ?? null,
-        }),
-        (error) => {
-          console.warn("[Richdown] Could not find the open file for its images", error);
-          documentLocation = null;
-          return { documentPaths: [], workspaceRoot: null };
-        },
-      );
-      return documentLocation;
-    },
+    locateDocument,
   });
 
   session.onReplace((value) => {
@@ -231,6 +232,18 @@ export async function createOrcaEditorHost({
     },
     requestHostCompletions(message) {
       deliver({ type: "hostCompletions", requestId: message.requestId, items: [] });
+    },
+    requestTagCompletions(message) {
+      locateDocument()
+        .then(({ workspaceRoot }) => requestWorker("richdown.listTags", { workspaceRoot }))
+        .then(
+          (result) => result?.tags ?? [],
+          (error) => {
+            console.warn("[Richdown] Could not list the workspace's tags", error);
+            return [];
+          },
+        )
+        .then((items) => deliver({ type: "tagCompletions", requestId: message.requestId, items }));
     },
     requestLinkCompletions(message) {
       deliver({ type: "linkCompletions", requestId: message.requestId, paths: [] });

@@ -377,6 +377,39 @@ describe("Orca editor host", () => {
     });
   });
 
+  it("asks the worker for the workspace's tags", async () => {
+    const fake = createFakeOrca();
+    fake.orca.plugin = {
+      request: vi.fn(async (name) =>
+        name === "richdown.locateDocument"
+          ? { documentPaths: ["/ws/notes.md"], workspaceRoot: "/ws" }
+          : { tags: [{ label: "idea", detail: "2 files" }] },
+      ),
+    };
+    const { host, received } = await createHost(fake);
+
+    host.postMessage({ type: "requestTagCompletions", requestId: "7" });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(received[0]).toEqual({
+      type: "tagCompletions",
+      requestId: "7",
+      items: [{ label: "idea", detail: "2 files" }],
+    });
+    expect(fake.orca.plugin.request).toHaveBeenCalledWith(
+      "richdown.listTags",
+      { workspaceRoot: "/ws" },
+      { timeoutMs: 30_000 },
+    );
+  });
+
+  it("answers no tags when the worker cannot list them", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { host, received } = await createHost(createFakeOrca());
+    host.postMessage({ type: "requestTagCompletions", requestId: "8" });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(received[0]).toEqual({ type: "tagCompletions", requestId: "8", items: [] });
+  });
+
   it("does not ask for remote images when they are turned off", async () => {
     const fake = createFakeOrca({ settings: { remoteImages: false } });
     fake.orca.plugin = { request: vi.fn() };

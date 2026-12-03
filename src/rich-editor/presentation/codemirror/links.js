@@ -1,6 +1,7 @@
 import { findWikilinks, isImageTarget, wikilinkHref } from "../../../markdown/wikilinks.js";
 import { getFocusSelection } from "./pointerSelectionFocus.js";
 import { findReferenceAtOffset } from "./referenceLinks.js";
+import { findTagsOnLine } from "./obsidianSyntax.js";
 
 export function isMarkdownMarker(nodeName) {
   return [
@@ -68,6 +69,17 @@ export function findLinkAtClick(view, event) {
     return reference.footnote !== undefined
       ? { footnote: reference.footnote, position }
       : { href: reference.href, position };
+  }
+
+  // Tags show as written, so the whole "#tag" is the target.
+  for (const tag of findTagsOnLine(view.state, line)) {
+    if (
+      offset >= tag.from &&
+      offset <= tag.to &&
+      isClickInsideTextRange(view, line.from + tag.from, line.from + tag.to, event)
+    ) {
+      return { tag: tag.tag, position };
+    }
   }
 
   return null;

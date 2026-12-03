@@ -6,6 +6,7 @@
 import { WidgetType } from "@codemirror/view";
 import { findInlineCodeColor } from "../../../markdown/colorCodes.js";
 import { normalizeReferenceLabel } from "../../../markdown/references.js";
+import { findTags } from "../../../markdown/obsidian.js";
 import {
   findWikilinks,
   isImageTarget,
@@ -23,6 +24,37 @@ export function createInlineMarkdownSupport({
   getReferenceIndex = () => null,
   revealFootnote = () => {},
 }) {
+  // Text between the inline constructs, with Obsidian #tags drawn as chips.
+  function appendPlainText(parent, text, from, to, tags) {
+    let position = from;
+    for (const tag of tags) {
+      if (tag.from < position || tag.to > to) {
+        continue;
+      }
+      if (tag.from > position) {
+        parent.appendChild(document.createTextNode(text.slice(position, tag.from)));
+      }
+      parent.appendChild(createTagElement(tag.tag));
+      position = tag.to;
+    }
+    if (position < to) {
+      parent.appendChild(document.createTextNode(text.slice(position, to)));
+    }
+  }
+
+  function createTagElement(tag) {
+    const chip = document.createElement("span");
+    chip.className = "cm-tag";
+    chip.dataset.tag = tag;
+    chip.textContent = `#${tag}`;
+    chip.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      postMessage({ type: "openTag", tag });
+    });
+    return chip;
+  }
+
   let imageRequestId = 0;
   const pendingImageRequests = new Map();
 
@@ -52,16 +84,15 @@ export function createInlineMarkdownSupport({
     // A table row cannot contain a newline, so GFM tables spell line breaks
     // as <br>; render it rather than leaving the tag as literal text.
     const pattern =
-      /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|(?<![\p{L}\p{N}\p{M}_])__(?<boldUnderscore>[^_\s](?:[^_]*?[^_\s])?)__(?![\p{L}\p{N}\p{M}_])|\*(?<italicStar>[^*\s][^*]*?)\*|(?<![\p{L}\p{N}\p{M}_])_(?<italicUnderscore>[^_\s](?:[^_]*?[^_\s])?)_(?![\p{L}\p{N}\p{M}_])|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\^\[(?<inlineFootnote>[^\]]+)\]|\[\^(?<footnoteRef>[^\]\s]+)\]|\[(?<refText>[^\]]+)\](?:\[(?<refLabel>[^\]]*)\]|(?![([:]))|(?<bareUrl>https?:\/\/[^\s)]+)/gu;
+      /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|==(?<highlight>[^=\s](?:[^=]*?[^=\s])?)==|%%(?<comment>.*?)%%|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|(?<![\p{L}\p{N}\p{M}_])__(?<boldUnderscore>[^_\s](?:[^_]*?[^_\s])?)__(?![\p{L}\p{N}\p{M}_])|\*(?<italicStar>[^*\s][^*]*?)\*|(?<![\p{L}\p{N}\p{M}_])_(?<italicUnderscore>[^_\s](?:[^_]*?[^_\s])?)_(?![\p{L}\p{N}\p{M}_])|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\^\[(?<inlineFootnote>[^\]]+)\]|\[\^(?<footnoteRef>[^\]\s]+)\]|\[(?<refText>[^\]]+)\](?:\[(?<refLabel>[^\]]*)\]|(?![([:]))|(?<bareUrl>https?:\/\/[^\s)]+)/gu;
     const references = getReferenceIndex();
+    const tags = text.includes("#") ? findTags(text) : [];
     let lastIndex = 0;
   
     for (const match of text.matchAll(pattern)) {
       const groups = match.groups || {};
       if (match.index > lastIndex) {
-        parent.appendChild(
-          document.createTextNode(text.slice(lastIndex, match.index)),
-        );
+        appendPlainText(parent, text, lastIndex, match.index, tags);
       }
   
       const wikilink = groups.wikilink ? findWikilinks(groups.wikilink)[0] : null;
@@ -115,6 +146,16 @@ export function createInlineMarkdownSupport({
         const strike = document.createElement("s");
         strike.textContent = groups.strike;
         parent.appendChild(strike);
+      } else if (groups.highlight !== undefined) {
+        const mark = document.createElement("mark");
+        mark.className = "cm-highlight";
+        mark.textContent = groups.highlight;
+        parent.appendChild(mark);
+      } else if (groups.comment !== undefined) {
+        const comment = document.createElement("span");
+        comment.className = "cm-obsidian-comment";
+        comment.textContent = match[0];
+        parent.appendChild(comment);
       } else if (groups.inlineFootnote !== undefined || groups.footnoteRef !== undefined) {
         parent.appendChild(createFootnoteElement(groups, references) ?? document.createTextNode(match[0]));
       } else if (groups.refText !== undefined) {
@@ -144,7 +185,7 @@ export function createInlineMarkdownSupport({
     }
   
     if (lastIndex < text.length) {
-      parent.appendChild(document.createTextNode(text.slice(lastIndex)));
+      appendPlainText(parent, text, lastIndex, text.length, tags);
     }
   }
   

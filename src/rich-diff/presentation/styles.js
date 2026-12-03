@@ -195,6 +195,23 @@ export function injectStyles() {
     .rdiff-wikilink {
       color: var(--rip-link);
     }
+    .rdiff-highlight {
+      border-radius: 3px;
+      padding: 0 0.1em;
+      color: inherit;
+      background: color-mix(in srgb, #f5d90a 42%, transparent);
+    }
+    .rdiff-comment {
+      color: var(--rip-muted);
+      opacity: 0.7;
+    }
+    .rdiff-tag {
+      border-radius: 999px;
+      padding: 0 0.45em;
+      color: var(--rip-link);
+      background: color-mix(in srgb, var(--rip-link) 13%, transparent);
+      font-size: 0.92em;
+    }
     .rdiff-footnote {
       padding: 0 0.12em;
       color: var(--rip-link);

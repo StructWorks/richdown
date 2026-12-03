@@ -34,6 +34,7 @@ import { createTablePreviewWidgetClass } from "../table/tablePreview.js";
 import { isOnEdgeVisualLine } from "./tableKeymap.js";
 import { createWhitespaceMarkers } from "./whitespaceMarkers.js";
 import { createFootnoteSectionField, referenceIndexField } from "./referenceLinks.js";
+import { obsidianCommentField } from "./obsidianSyntax.js";
 
 export function createPreviewExtensions({
   appendInlineMarkdown,
@@ -1258,6 +1259,7 @@ export function createPreviewExtensions({
   return {
     extensions: [
       referenceIndexField,
+      obsidianCommentField,
       ...(exportMode ? [createFootnoteSectionField({ appendInlineMarkdown })] : []),
       frontmatterDecorationField,
       detailsDecorationField,

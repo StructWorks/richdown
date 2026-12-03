@@ -19,6 +19,7 @@ import { findHiddenHeadingPrefix } from "./headingCursor.js";
 import { isMarkdownMarker } from "./links.js";
 import { focusSelectionChanged, getFocusSelection } from "./pointerSelectionFocus.js";
 import { addReferenceDecorations } from "./referenceLinks.js";
+import { addObsidianDecorations } from "./obsidianSyntax.js";
 import {
   CheckboxWidget,
   CodeCopyButtonWidget,
@@ -730,6 +731,7 @@ export function createSyntaxPreviewDecorations({
   
         addWikilinkDecorations(view.state, line, lineFocused, ranges, imageRanges);
         addReferenceDecorations(view.state, line, lineFocused, ranges, referenceRanges);
+        addObsidianDecorations(view.state, line, ranges);
   
         position = line.to + 1;
         if (position > view.state.doc.length) break;

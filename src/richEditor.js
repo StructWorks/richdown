@@ -309,6 +309,10 @@ queueMicrotask(() => {
               if (linkTarget.footnote !== undefined) {
                 return revealFootnote(view, linkTarget.footnote);
               }
+              if (linkTarget.tag !== undefined) {
+                host.postMessage({ type: "openTag", tag: linkTarget.tag });
+                return true;
+              }
               host.postMessage({
                 type: linkTarget.wikilink ? "openWikilink" : "openLink",
                 href: linkTarget.href,
@@ -405,6 +409,11 @@ host.onMessage((message) => {
 
   if (message.type === "wikilinkCompletions") {
     markdownCompletion.handleWikilinkCompletions(message);
+    return;
+  }
+
+  if (message.type === "tagCompletions") {
+    markdownCompletion.handleTagCompletions(message);
     return;
   }
 

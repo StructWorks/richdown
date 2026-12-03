@@ -11,4 +11,5 @@ export default function activate(orca) {
   const worker = createRichdownWorker({ host: orca.host });
   orca.panels.handle("richdown.locateDocument", (input) => worker.locate(input));
   orca.panels.handle("richdown.readImage", (input) => worker.readImage(input));
+  orca.panels.handle("richdown.listTags", (input) => worker.listTags(input));
 }

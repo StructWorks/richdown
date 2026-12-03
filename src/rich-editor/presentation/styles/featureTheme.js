@@ -39,6 +39,27 @@ export function createFeatureThemeExtension() {
       color: "var(--rip-whitespace)",
       pointerEvents: "none",
     },
+    // Obsidian highlights, comments and tags.
+    ".cm-highlight": {
+      borderRadius: "3px",
+      padding: "0 0.08em",
+      color: "inherit",
+      backgroundColor: "color-mix(in srgb, #f5d90a 42%, transparent)",
+    },
+    ".cm-obsidian-comment": {
+      color: "var(--rip-muted)",
+      opacity: "0.62",
+    },
+    ".cm-tag": {
+      borderRadius: "999px",
+      padding: "0 0.42em",
+      color: "var(--rip-link)",
+      backgroundColor: "color-mix(in srgb, var(--rip-link) 13%, transparent)",
+      fontSize: "0.92em",
+    },
+    ".cm-line:not(.cm-activeLine) .cm-tag, .cm-table-preview .cm-tag, .cm-callout-preview .cm-tag": {
+      cursor: "pointer",
+    },
     // Footnotes and reference links.
     ".cm-footnote-ref": {
       position: "relative",

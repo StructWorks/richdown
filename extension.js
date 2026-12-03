@@ -31,6 +31,7 @@ const {
   wikilinkCompletionItems
 } = require('./src/host/wikilinks');
 const { scanMarkdown } = require('./src/host/markdownStructure');
+const { createTagIndex, tagSearchQuery } = require('./src/host/tagIndex');
 
 const richEditorViewType = 'richdown.richEditor';
 const legacyMarkdownEditorAssociationPatterns = ['*.md', '*.markdown'];
@@ -1931,6 +1932,20 @@ class RichdownEditorProvider {
         return;
       }
 
+      if (event.type === 'requestTagCompletions') {
+        webviewPanel.webview.postMessage({
+          type: 'tagCompletions',
+          requestId: event.requestId,
+          items: await collectWorkspaceTags()
+        });
+        return;
+      }
+
+      if (event.type === 'openTag') {
+        await openTagSearch(event.tag);
+        return;
+      }
+
       if (event.type === 'copyText') {
         if (typeof event.text === 'string') {
           await vscode.env.clipboard.writeText(event.text);
@@ -2531,6 +2546,38 @@ const wikilinkFileIndex = createWikilinkFileIndex({
     }
   }
 });
+
+// Tags used in the workspace's Markdown files, for "#" completion; see
+// src/host/tagIndex.js.
+const workspaceTags = createTagIndex({
+  listMarkdownFiles: async () =>
+    (await getWikilinkFiles()).filter(file => /\.(?:md|markdown)$/i.test(file)),
+  readText: file => fs.promises.readFile(file, 'utf8'),
+  statMtime: async file => (await fs.promises.stat(file)).mtimeMs
+});
+
+async function collectWorkspaceTags() {
+  try {
+    return await workspaceTags.collect();
+  } catch (error) {
+    return [];
+  }
+}
+
+// A click on a tag searches the workspace for it, like Obsidian's tag search.
+async function openTagSearch(tag) {
+  if (typeof tag !== 'string' || !tag) {
+    return;
+  }
+  await vscode.commands.executeCommand('workbench.action.findInFiles', {
+    query: tagSearchQuery(tag),
+    isRegex: true,
+    isCaseSensitive: false,
+    matchWholeWord: false,
+    filesToInclude: '*.md, *.markdown',
+    triggerSearch: true
+  });
+}
 
 function registerWikilinkFileIndex(context) {
   context.subscriptions.push(

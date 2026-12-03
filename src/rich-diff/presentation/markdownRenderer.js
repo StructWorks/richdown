@@ -8,6 +8,7 @@ import { calloutIconSvg, findCallouts } from "../../markdown/callouts.js";
 import { splitMarkdownTableCells } from "../../markdown/tableCells.js";
 import { findWikilinks, isImageTarget, wikilinkHref } from "../../markdown/wikilinks.js";
 import { collectReferences, normalizeReferenceLabel } from "../../markdown/references.js";
+import { findComments, findTags } from "../../markdown/obsidian.js";
 
 const LANGUAGE_ALIASES = new Map([
   ["bf", "brainfuck"],
@@ -88,8 +89,22 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     collectCodeBlockMeta(lines, meta);
     collectTableMeta(lines, meta);
     collectCalloutMeta(lines, meta);
+    collectCommentMeta(lines, meta);
     meta.references = collectReferences(lines);
     return meta;
+  }
+
+  // Lines an Obsidian %% comment runs over are drawn faded as written; a
+  // comment within one line is left to the inline renderer.
+  function collectCommentMeta(lines, meta) {
+    for (const comment of findComments(lines)) {
+      if (comment.fromLine === comment.toLine) {
+        continue;
+      }
+      for (let index = comment.fromLine; index <= comment.toLine; index += 1) {
+        meta.set(index + 1, { kind: "comment" });
+      }
+    }
   }
 
   // Callout lines carry the callouts they sit in, outermost first, so each row
@@ -220,6 +235,10 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     if (meta?.kind === "codeFence") {
       return renderCodeFence(text, meta);
     }
+
+    if (meta?.kind === "comment") {
+      return `<span class="rdiff-comment">${escapeHtml(text)}</span>`;
+    }
   
     if (meta?.kind === "code") {
       return renderCodeLine(text, meta.language);
@@ -336,15 +355,31 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     `;
   }
   
+  // Plain text, with Obsidian #tags drawn as chips.
+  function renderPlainText(text, from, to, tags) {
+    let html = "";
+    let position = from;
+    for (const tag of tags) {
+      if (tag.from < position || tag.to > to) {
+        continue;
+      }
+      html += escapeHtml(text.slice(position, tag.from));
+      html += `<span class="rdiff-tag">${escapeHtml(text.slice(tag.from, tag.to))}</span>`;
+      position = tag.to;
+    }
+    return html + escapeHtml(text.slice(position, to));
+  }
+
   function renderInlineMarkdown(text, references = null) {
+    const tags = text.includes("#") ? findTags(text) : [];
     const pattern =
-      /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|__(?<boldUnderscore>[^_]+)__|\*(?<italicStar>[^*\s][^*]*?)\*|_(?<italicUnderscore>[^_\s][^_]*?)_|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\^\[(?<inlineFootnote>[^\]]+)\]|\[\^(?<footnoteRef>[^\]\s]+)\]|\[(?<refText>[^\]]+)\](?:\[(?<refLabel>[^\]]*)\]|(?![([:]))|(?<bareUrl>https?:\/\/[^\s<>"')\]]+)/g;
+      /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|==(?<highlight>[^=\s](?:[^=]*?[^=\s])?)==|%%(?<comment>.*?)%%|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|__(?<boldUnderscore>[^_]+)__|\*(?<italicStar>[^*\s][^*]*?)\*|_(?<italicUnderscore>[^_\s][^_]*?)_|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\^\[(?<inlineFootnote>[^\]]+)\]|\[\^(?<footnoteRef>[^\]\s]+)\]|\[(?<refText>[^\]]+)\](?:\[(?<refLabel>[^\]]*)\]|(?![([:]))|(?<bareUrl>https?:\/\/[^\s<>"')\]]+)/g;
     let html = "";
     let lastIndex = 0;
 
     for (const match of text.matchAll(pattern)) {
       const groups = match.groups || {};
-      html += escapeHtml(text.slice(lastIndex, match.index));
+      html += renderPlainText(text, lastIndex, match.index, tags);
 
       const wikilink = groups.wikilink ? findWikilinks(groups.wikilink)[0] : null;
       if (wikilink && wikilink.embed && isImageTarget(wikilink.target)) {
@@ -373,6 +408,10 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
         html += `<em>${escapeHtml(groups.italicStar ?? groups.italicUnderscore)}</em>`;
       } else if (groups.strike !== undefined) {
         html += `<del>${escapeHtml(groups.strike)}</del>`;
+      } else if (groups.highlight !== undefined) {
+        html += `<mark class="rdiff-highlight">${escapeHtml(groups.highlight)}</mark>`;
+      } else if (groups.comment !== undefined) {
+        html += `<span class="rdiff-comment">${escapeHtml(match[0])}</span>`;
       } else if (groups.inlineFootnote !== undefined) {
         const number = references?.inlineFootnotes?.find((note) => note.text === groups.inlineFootnote)?.number;
         html += `<sup class="rdiff-footnote" title="${escapeAttribute(groups.inlineFootnote)}">${escapeHtml(String(number ?? "*"))}</sup>`;
@@ -398,7 +437,7 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
       lastIndex = match.index + match[0].length;
     }
 
-    html += escapeHtml(text.slice(lastIndex));
+    html += renderPlainText(text, lastIndex, text.length, tags);
     return html;
   }
 

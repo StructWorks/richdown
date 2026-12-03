@@ -290,3 +290,19 @@ describe("parseImagePath", () => {
     expect(parseImagePath("img/a.png")).toBe("img/a.png");
   });
 });
+
+describe("richdown.listTags", () => {
+  it("lists the tags of the focused workspace's Markdown files", async () => {
+    write(workspace, "notes/a.md", "#idea and #todo/later\n");
+    write(workspace, "b.md", "---\ntags: [idea]\n---\n");
+    write(workspace, "c.txt", "#ignored\n");
+    const worker = createWorker();
+    const result = await worker.listTags({});
+    expect(result.tags).toEqual([
+      { label: "idea", detail: "2 files" },
+      { label: "todo/later", detail: "1 file" },
+    ]);
+    // A workspace the frame names must be one of the local ones.
+    expect((await worker.listTags({ workspaceRoot: "/etc" })).tags).toEqual(result.tags);
+  });
+});
