@@ -484,7 +484,7 @@ function renderSinglePane() {
           <section class="rdiff-side rdiff-single is-${kind}-file">
             <div class="rdiff-line-number">${line.number}</div>
             <div class="rdiff-marker">${marker}</div>
-            <div class="rdiff-content">${renderMarkdownLine(line.text, meta.get(line.number))}</div>
+            <div class="rdiff-content">${renderMarkdownLine(line.text, meta.get(line.number), meta.references)}</div>
           </section>
         </div>
       `;
@@ -521,7 +521,7 @@ function renderSide(line, metaByLine, side, rowType) {
   const lineNumber = line ? String(line.number) : "";
   const marker = getSideMarker(side, rowType);
   const meta = line ? metaByLine.get(line.number) : null;
-  const content = line ? renderMarkdownLine(line.text, meta) : "";
+  const content = line ? renderMarkdownLine(line.text, meta, metaByLine.references) : "";
   return `
     <section class="rdiff-side rdiff-${side} is-${sideType}">
       <div class="rdiff-line-number">${lineNumber}</div>

@@ -195,6 +195,21 @@ export function injectStyles() {
     .rdiff-wikilink {
       color: var(--rip-link);
     }
+    .rdiff-footnote {
+      padding: 0 0.12em;
+      color: var(--rip-link);
+      font-size: 0.72em;
+      line-height: 1;
+      cursor: help;
+    }
+    .rdiff-footnote-definition {
+      color: var(--rip-muted);
+      font-size: 0.92em;
+    }
+    .rdiff-footnote-label {
+      color: var(--rip-link);
+      font-weight: 650;
+    }
     .rdiff-callout {
       border-left: 0.25em solid var(--callout-color);
       padding-left: 0.9em;

@@ -39,5 +39,70 @@ export function createFeatureThemeExtension() {
       color: "var(--rip-whitespace)",
       pointerEvents: "none",
     },
+    // Footnotes and reference links.
+    ".cm-footnote-ref": {
+      position: "relative",
+      padding: "0 0.12em",
+      color: "var(--rip-link)",
+      fontSize: "0.72em",
+      lineHeight: "1",
+      verticalAlign: "super",
+      cursor: "pointer",
+    },
+    ".cm-footnote-ref:hover": {
+      textDecoration: "underline",
+    },
+    ".cm-footnote-popover": {
+      position: "absolute",
+      top: "1.6em",
+      left: "0",
+      zIndex: "20",
+      width: "max-content",
+      maxWidth: "min(26rem, 70vw)",
+      padding: "6px 9px",
+      border: "1px solid var(--rip-border)",
+      borderRadius: "6px",
+      color: "var(--rip-fg)",
+      backgroundColor: "var(--rip-panel)",
+      boxShadow: "0 6px 18px rgba(0, 0, 0, 0.18)",
+      fontSize: "0.86rem",
+      lineHeight: "1.5",
+      whiteSpace: "normal",
+      cursor: "default",
+    },
+    ".cm-footnote-missing": {
+      textDecorationLine: "underline",
+      textDecorationStyle: "dotted",
+      textDecorationColor: "var(--rip-danger)",
+    },
+    ".cm-footnote-source": {
+      color: "var(--rip-link)",
+    },
+    ".cm-line.cm-footnote-definition-line": {
+      color: "var(--rip-muted)",
+      fontSize: "0.92em",
+    },
+    ".cm-footnote-label": {
+      marginRight: "0.4em",
+      color: "var(--rip-link)",
+      fontWeight: "650",
+      cursor: "pointer",
+    },
+    ".cm-footnote-backref": {
+      marginLeft: "0.4em",
+      color: "var(--rip-link)",
+      cursor: "pointer",
+    },
+    ".cm-footnotes": {
+      marginTop: "1.4em",
+      paddingTop: "0.6em",
+      borderTop: "1px solid var(--rip-border)",
+      color: "var(--rip-muted)",
+      fontSize: "0.92em",
+    },
+    ".cm-footnotes ol": {
+      margin: "0",
+      paddingLeft: "1.6em",
+    },
   });
 }

@@ -1,5 +1,6 @@
 import { findWikilinks, isImageTarget, wikilinkHref } from "../../../markdown/wikilinks.js";
 import { getFocusSelection } from "./pointerSelectionFocus.js";
+import { findReferenceAtOffset } from "./referenceLinks.js";
 
 export function isMarkdownMarker(nodeName) {
   return [
@@ -56,6 +57,17 @@ export function findLinkAtClick(view, event) {
       position,
       ...(link.wikilink ? { wikilink: true } : {}),
     };
+  }
+
+  // Reference links and footnotes need the document's definitions.
+  const reference = findReferenceAtOffset(view.state, line, offset, lineFocused);
+  if (
+    reference &&
+    isClickInsideTextRange(view, line.from + reference.hitFrom, line.from + reference.hitTo, event)
+  ) {
+    return reference.footnote !== undefined
+      ? { footnote: reference.footnote, position }
+      : { href: reference.href, position };
   }
 
   return null;

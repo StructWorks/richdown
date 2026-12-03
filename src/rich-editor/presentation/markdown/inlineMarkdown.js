@@ -5,6 +5,7 @@
 // practical subset of Markdown rather than acting as a full parser.
 import { WidgetType } from "@codemirror/view";
 import { findInlineCodeColor } from "../../../markdown/colorCodes.js";
+import { normalizeReferenceLabel } from "../../../markdown/references.js";
 import {
   findWikilinks,
   isImageTarget,
@@ -17,6 +18,10 @@ export function createInlineMarkdownSupport({
   requestEditorMeasure,
   resolveImageSource: customResolveImageSource,
   getWikilinkStatus = () => undefined,
+  // The document's reference index (markdown/references.js) and a way to
+  // move to a footnote, for references inside tables, callouts and details.
+  getReferenceIndex = () => null,
+  revealFootnote = () => {},
 }) {
   let imageRequestId = 0;
   const pendingImageRequests = new Map();
@@ -47,7 +52,8 @@ export function createInlineMarkdownSupport({
     // A table row cannot contain a newline, so GFM tables spell line breaks
     // as <br>; render it rather than leaving the tag as literal text.
     const pattern =
-      /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|(?<![\p{L}\p{N}\p{M}_])__(?<boldUnderscore>[^_\s](?:[^_]*?[^_\s])?)__(?![\p{L}\p{N}\p{M}_])|\*(?<italicStar>[^*\s][^*]*?)\*|(?<![\p{L}\p{N}\p{M}_])_(?<italicUnderscore>[^_\s](?:[^_]*?[^_\s])?)_(?![\p{L}\p{N}\p{M}_])|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|(?<bareUrl>https?:\/\/[^\s)]+)/gu;
+      /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|(?<![\p{L}\p{N}\p{M}_])__(?<boldUnderscore>[^_\s](?:[^_]*?[^_\s])?)__(?![\p{L}\p{N}\p{M}_])|\*(?<italicStar>[^*\s][^*]*?)\*|(?<![\p{L}\p{N}\p{M}_])_(?<italicUnderscore>[^_\s](?:[^_]*?[^_\s])?)_(?![\p{L}\p{N}\p{M}_])|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\^\[(?<inlineFootnote>[^\]]+)\]|\[\^(?<footnoteRef>[^\]\s]+)\]|\[(?<refText>[^\]]+)\](?:\[(?<refLabel>[^\]]*)\]|(?![([:]))|(?<bareUrl>https?:\/\/[^\s)]+)/gu;
+    const references = getReferenceIndex();
     let lastIndex = 0;
   
     for (const match of text.matchAll(pattern)) {
@@ -109,6 +115,16 @@ export function createInlineMarkdownSupport({
         const strike = document.createElement("s");
         strike.textContent = groups.strike;
         parent.appendChild(strike);
+      } else if (groups.inlineFootnote !== undefined || groups.footnoteRef !== undefined) {
+        parent.appendChild(createFootnoteElement(groups, references) ?? document.createTextNode(match[0]));
+      } else if (groups.refText !== undefined) {
+        const label = groups.refLabel?.trim() ? groups.refLabel : groups.refText;
+        const target = references?.links?.get(normalizeReferenceLabel(label));
+        if (target) {
+          parent.appendChild(createLinkElement(groups.refText, target.url, target.title));
+        } else {
+          parent.appendChild(document.createTextNode(match[0]));
+        }
       } else if (groups.linkText !== undefined || groups.bareUrl !== undefined) {
         const href =
           groups.bareUrl || groups.linkHrefAngle || groups.linkHref || "";
@@ -132,6 +148,51 @@ export function createInlineMarkdownSupport({
     }
   }
   
+  function createLinkElement(text, href, title) {
+    const link = document.createElement("a");
+    link.href = "#";
+    link.textContent = text;
+    link.title = title || href;
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      postMessage({ type: "openLink", href });
+    });
+    return link;
+  }
+
+  // A footnote reference as a superscript number; null when it has no
+  // definition, so it stays as written.
+  function createFootnoteElement(groups, references) {
+    let number;
+    let text;
+    let key = null;
+    if (groups.inlineFootnote !== undefined) {
+      text = groups.inlineFootnote;
+      number = references?.inlineFootnotes?.find((note) => note.text === text)?.number;
+    } else {
+      key = normalizeReferenceLabel(groups.footnoteRef);
+      const footnote = references?.footnotes?.get(key);
+      if (!footnote) {
+        return null;
+      }
+      text = footnote.text;
+      number = references.numbers.get(key);
+    }
+    const sup = document.createElement("sup");
+    sup.className = "cm-footnote-ref";
+    sup.textContent = String(number ?? groups.footnoteRef ?? "*");
+    sup.title = text;
+    if (key) {
+      sup.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        revealFootnote(key);
+      });
+    }
+    return sup;
+  }
+
   function createWikilinkElement(wikilink) {
     const link = document.createElement("a");
     link.href = "#";

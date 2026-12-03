@@ -49,6 +49,7 @@ export function createPreviewHarness({
   readOnly = false,
   mermaidScriptUri = "",
   attach = false,
+  exportMode = false,
   extraExtensions = [],
 } = {}) {
   const calls = { postMessage: [], errors: [], measures: [] };
@@ -70,6 +71,7 @@ export function createPreviewHarness({
     reportError: (context, error) => calls.errors.push({ context, error }),
     requestEditorMeasure: (view) => calls.measures.push(view),
     getSettings: () => activeSettings,
+    exportMode,
   });
 
   // The view is deliberately left detached from the document by default:

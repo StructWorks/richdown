@@ -41,6 +41,11 @@ import { createHeadingCursorFilter } from "./rich-editor/presentation/codemirror
 import { createLintDecorations } from "./rich-editor/presentation/codemirror/lintDecorations.js";
 import { findLinkAtClick } from "./rich-editor/presentation/codemirror/links.js";
 import { pointerSelectionFocus } from "./rich-editor/presentation/codemirror/pointerSelectionFocus.js";
+import {
+  footnoteTarget,
+  getReferenceIndex,
+  revealFootnote,
+} from "./rich-editor/presentation/codemirror/referenceLinks.js";
 import { createWikilinkResolver } from "./rich-editor/presentation/markdown/wikilinkResolver.js";
 import { createSlashCommandController } from "./rich-editor/presentation/codemirror/slashCommands.js";
 import {
@@ -126,6 +131,12 @@ const inlineMarkdown = createInlineMarkdownSupport({
     ? resolveExportImageSource
     : host.resolveImageSource,
   getWikilinkStatus: (target) => wikilinkResolver.status(target),
+  getReferenceIndex: () => (view ? getReferenceIndex(view.state) : null),
+  revealFootnote: (key) => {
+    if (view) {
+      revealFootnote(view, footnoteTarget(view.state, key, false));
+    }
+  },
 });
 const {
   appendInlineMarkdown,
@@ -149,6 +160,7 @@ const previewExtensions = createPreviewExtensions({
   requestEditorMeasure,
   getSettings: () => settings,
   wikilinkClassName,
+  exportMode,
 });
 
 
@@ -292,6 +304,11 @@ queueMicrotask(() => {
               }
 
               event.preventDefault();
+              // A footnote's definition (or first reference) is in this
+              // document, so the editor moves there itself.
+              if (linkTarget.footnote !== undefined) {
+                return revealFootnote(view, linkTarget.footnote);
+              }
               host.postMessage({
                 type: linkTarget.wikilink ? "openWikilink" : "openLink",
                 href: linkTarget.href,

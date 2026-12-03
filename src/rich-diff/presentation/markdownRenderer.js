@@ -7,6 +7,7 @@ import { escapeAttribute, escapeHtml } from "./htmlEscape.js";
 import { calloutIconSvg, findCallouts } from "../../markdown/callouts.js";
 import { splitMarkdownTableCells } from "../../markdown/tableCells.js";
 import { findWikilinks, isImageTarget, wikilinkHref } from "../../markdown/wikilinks.js";
+import { collectReferences, normalizeReferenceLabel } from "../../markdown/references.js";
 
 const LANGUAGE_ALIASES = new Map([
   ["bf", "brainfuck"],
@@ -80,11 +81,14 @@ const LANGUAGE_ALIASES = new Map([
 ]);
 
 export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
+  // Line number -> meta. The map also carries `references`, the side's
+  // reference link and footnote definitions, for renderMarkdownLine.
   function analyzeMarkdownLines(lines) {
     const meta = new Map();
     collectCodeBlockMeta(lines, meta);
     collectTableMeta(lines, meta);
     collectCalloutMeta(lines, meta);
+    meta.references = collectReferences(lines);
     return meta;
   }
 
@@ -208,7 +212,7 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     return LANGUAGE_ALIASES.get(lower) || lower;
   }
   
-  function renderMarkdownLine(text, meta) {
+  function renderMarkdownLine(text, meta, references = null) {
     if (!text.trim()) {
       return '<span class="rdiff-blank-line" aria-hidden="true">&nbsp;</span>';
     }
@@ -222,11 +226,17 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     }
   
     if (meta?.kind === "table") {
-      return renderTableLine(text, meta.role);
+      return renderTableLine(text, meta.role, references);
     }
 
     if (meta?.kind === "callout") {
-      return renderCalloutLine(text, meta);
+      return renderCalloutLine(text, meta, references);
+    }
+
+    const footnote = text.match(/^ {0,3}\[\^([^\]\s]+)\]:[ \t]?(.*)$/);
+    if (footnote) {
+      const number = references?.numbers?.get(normalizeReferenceLabel(footnote[1]));
+      return `<div class="rdiff-footnote-definition"><span class="rdiff-footnote-label">${escapeHtml(String(number ?? footnote[1]))}.</span> ${renderInlineMarkdown(footnote[2], references)}</div>`;
     }
   
     if (isThematicBreakLine(text)) {
@@ -235,32 +245,32 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
   
     const heading = text.match(/^\s{0,3}(#{1,6})\s+(.*)$/);
     if (heading) {
-      return `<div class="rdiff-heading rdiff-heading-${heading[1].length}">${renderInlineMarkdown(heading[2].trim())}</div>`;
+      return `<div class="rdiff-heading rdiff-heading-${heading[1].length}">${renderInlineMarkdown(heading[2].trim(), references)}</div>`;
     }
   
     const quote = text.match(/^\s{0,3}>\s?(.*)$/);
     if (quote) {
-      return `<blockquote class="rdiff-quote">${renderInlineMarkdown(quote[1])}</blockquote>`;
+      return `<blockquote class="rdiff-quote">${renderInlineMarkdown(quote[1], references)}</blockquote>`;
     }
   
     const task = text.match(/^(\s*)[-+*]\s+\[([ xX])\]\s+(.*)$/);
     if (task) {
       const depth = Math.min(Math.floor(countIndentColumns(task[1]) / 2), 4);
       const checked = task[2].toLowerCase() === "x";
-      return `<div class="rdiff-list rdiff-list-depth-${depth}"><span class="rdiff-task ${checked ? "is-checked" : ""}"></span><span>${renderInlineMarkdown(task[3])}</span></div>`;
+      return `<div class="rdiff-list rdiff-list-depth-${depth}"><span class="rdiff-task ${checked ? "is-checked" : ""}"></span><span>${renderInlineMarkdown(task[3], references)}</span></div>`;
     }
   
     const listMarker = parseListMarker(text);
     if (listMarker) {
       const content = text.slice(listMarker.markerTo);
       const markerClass = listMarker.ordered ? "is-ordered" : "is-unordered";
-      return `<div class="rdiff-list rdiff-list-depth-${Math.min(listMarker.level, 4)}"><span class="rdiff-list-marker ${markerClass}">${escapeHtml(listMarker.marker)}</span><span>${renderInlineMarkdown(content)}</span></div>`;
+      return `<div class="rdiff-list rdiff-list-depth-${Math.min(listMarker.level, 4)}"><span class="rdiff-list-marker ${markerClass}">${escapeHtml(listMarker.marker)}</span><span>${renderInlineMarkdown(content, references)}</span></div>`;
     }
   
-    return renderInlineMarkdown(text);
+    return renderInlineMarkdown(text, references);
   }
   
-  function renderCalloutLine(text, meta) {
+  function renderCalloutLine(text, meta, references) {
     let content = text;
     for (let depth = 0; depth < meta.levels.length; depth += 1) {
       content = content.replace(/^ {0,3}> ?/, "");
@@ -268,9 +278,9 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     const marker = meta.marker;
     let html =
       meta.role === "title"
-        ? `<span class="rdiff-callout-title">${calloutIconSvg(marker.icon, "rdiff-callout-icon")}<span>${renderInlineMarkdown(marker.title)}</span>${marker.foldable ? '<span class="rdiff-callout-fold" aria-hidden="true">›</span>' : ""}</span>`
+        ? `<span class="rdiff-callout-title">${calloutIconSvg(marker.icon, "rdiff-callout-icon")}<span>${renderInlineMarkdown(marker.title, references)}</span>${marker.foldable ? '<span class="rdiff-callout-fold" aria-hidden="true">›</span>' : ""}</span>`
         : content.trim()
-          ? renderMarkdownLine(content)
+          ? renderMarkdownLine(content, null, references)
           : '<span class="rdiff-blank-line" aria-hidden="true">&nbsp;</span>';
     for (let depth = meta.levels.length - 1; depth >= 0; depth -= 1) {
       const level = meta.levels[depth];
@@ -310,7 +320,7 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     return escapeHtml(text);
   }
   
-  function renderTableLine(text, role) {
+  function renderTableLine(text, role, references) {
     if (role === "delimiter") {
       return '<div class="rdiff-table-rule"></div>';
     }
@@ -320,15 +330,15 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     return `
       <table class="rdiff-table rdiff-table-${role}">
         <tbody>
-          <tr>${cells.map((cell) => `<${tag}>${renderInlineMarkdown(cell.trim())}</${tag}>`).join("")}</tr>
+          <tr>${cells.map((cell) => `<${tag}>${renderInlineMarkdown(cell.trim(), references)}</${tag}>`).join("")}</tr>
         </tbody>
       </table>
     `;
   }
   
-  function renderInlineMarkdown(text) {
+  function renderInlineMarkdown(text, references = null) {
     const pattern =
-      /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|__(?<boldUnderscore>[^_]+)__|\*(?<italicStar>[^*\s][^*]*?)\*|_(?<italicUnderscore>[^_\s][^_]*?)_|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|(?<bareUrl>https?:\/\/[^\s<>"')\]]+)/g;
+      /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|__(?<boldUnderscore>[^_]+)__|\*(?<italicStar>[^*\s][^*]*?)\*|_(?<italicUnderscore>[^_\s][^_]*?)_|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\^\[(?<inlineFootnote>[^\]]+)\]|\[\^(?<footnoteRef>[^\]\s]+)\]|\[(?<refText>[^\]]+)\](?:\[(?<refLabel>[^\]]*)\]|(?![([:]))|(?<bareUrl>https?:\/\/[^\s<>"')\]]+)/g;
     let html = "";
     let lastIndex = 0;
 
@@ -363,6 +373,21 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
         html += `<em>${escapeHtml(groups.italicStar ?? groups.italicUnderscore)}</em>`;
       } else if (groups.strike !== undefined) {
         html += `<del>${escapeHtml(groups.strike)}</del>`;
+      } else if (groups.inlineFootnote !== undefined) {
+        const number = references?.inlineFootnotes?.find((note) => note.text === groups.inlineFootnote)?.number;
+        html += `<sup class="rdiff-footnote" title="${escapeAttribute(groups.inlineFootnote)}">${escapeHtml(String(number ?? "*"))}</sup>`;
+      } else if (groups.footnoteRef !== undefined) {
+        const key = normalizeReferenceLabel(groups.footnoteRef);
+        const footnote = references?.footnotes?.get(key);
+        html += footnote
+          ? `<sup class="rdiff-footnote" title="${escapeAttribute(footnote.text)}">${escapeHtml(String(references.numbers.get(key) ?? groups.footnoteRef))}</sup>`
+          : escapeHtml(match[0]);
+      } else if (groups.refText !== undefined) {
+        const label = groups.refLabel?.trim() ? groups.refLabel : groups.refText;
+        const target = references?.links?.get(normalizeReferenceLabel(label));
+        html += target
+          ? `<a href="#" data-href="${escapeAttribute(target.url)}" title="${escapeAttribute(target.title || target.url)}">${escapeHtml(groups.refText)}</a>`
+          : escapeHtml(match[0]);
       } else if (groups.linkText !== undefined || groups.bareUrl !== undefined) {
         const href =
           groups.bareUrl || groups.linkHrefAngle || groups.linkHref || "";
