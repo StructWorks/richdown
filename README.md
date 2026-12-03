@@ -59,7 +59,7 @@ Markdown files open in Richdown from then on. Use the editor title button or `Ri
 - Links from Claude Code and Codex open in Richdown at the right line, with the match highlighted.
 - GitHub Copilot's pending edits show a banner with **Keep**, **Undo**, and **Review Changes**.
 - Lines an AI agent wrote that nobody has reviewed yet get a purple mark in the margin: lines from commits with a trailer such as `Co-Authored-By: Claude`, and Copilot's uncommitted chat edits. Hover for the agent and commit; click to mark the line, its section, or the document as reviewed. Reviews are saved in `.richdown/reviews/` so the team shares them, and a line an agent changes again is marked again.
-- Lint rules for `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, and other agent instruction files catch broken `@imports` and links, invalid `SKILL.md` front matter, repeated instructions, and files that grow past a token budget. The status bar shows an approximate token count for every Markdown file.
+- Lint rules for `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, and other agent instruction files catch broken `@imports` and links, invalid `SKILL.md` front matter, and repeated instructions. The status bar shows an approximate token count for every Markdown file.
 
 ### 🔍 Review changes as rendered Markdown
 
@@ -227,7 +227,7 @@ Japanese writing rules (`ja-*`) check prose only: code, URLs, link destinations,
 | `ai-broken-reference` | warning | In agent instruction files: `@path` imports, relative links, and file paths in code spans that point to missing files (only inside the document's folder, the workspace, and for `@~/` the home folder). |
 | `ai-skill-frontmatter` | error | In `SKILL.md`: missing or invalid `name` (lowercase letters, digits, hyphens; up to 64 characters) or `description` (up to 1024 characters). |
 | `ai-duplicate-instruction` | warning | In agent instruction files: the same or a nearly identical instruction more than once. |
-| `ai-token-budget` | warning (`"maxTokens": 5000`) | In agent instruction files: an approximate token count above the budget. |
+| `ai-token-budget` | off (`"maxTokens": 5000`) | In agent instruction files: an approximate token count above the budget. |
 | `ai-heading-structure` | info (`"maxDepth": 4`, `"maxLinesWithoutHeading": 40`) | In agent instruction files: long text without headings, or headings nested too deep. |
 
 </details>

@@ -1745,7 +1745,7 @@
                   ]
                 },
                 "ai-token-budget": {
-                  "description": "AI instruction files: the approximate token count should stay within the budget, since agents load the file into their context. Default: warning.",
+                  "description": "AI instruction files: the approximate token count should stay within the budget, since agents load the file into their context. Default: off.",
                   "anyOf": [
                     {
                       "type": "boolean"

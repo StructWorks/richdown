@@ -666,12 +666,16 @@ describe("ai-heading-structure", () => {
 describe("AI rule configuration and suppression", () => {
   const text = "Read @docs/missing.md.\n";
 
-  it("are on by default with their severities and options", () => {
+  it("are on by default with their severities and options, except the token budget", () => {
     const { rules } = resolveLintConfig({});
     expect(rules["ai-broken-reference"]).toEqual({ severity: "warning", options: {} });
     expect(rules["ai-skill-frontmatter"].severity).toBe("error");
     expect(rules["ai-duplicate-instruction"].severity).toBe("warning");
-    expect(rules["ai-token-budget"]).toEqual({ severity: "warning", options: { maxTokens: 5000 } });
+    expect(rules["ai-token-budget"]).toBeNull();
+    expect(resolveLintConfig({ lint: { rules: { "ai-token-budget": true } } }).rules["ai-token-budget"]).toEqual({
+      severity: "warning",
+      options: { maxTokens: 5000 },
+    });
     expect(rules["ai-heading-structure"]).toEqual({
       severity: "info",
       options: { maxDepth: 4, maxLinesWithoutHeading: 40 },

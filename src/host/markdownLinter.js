@@ -251,6 +251,8 @@ const lintRules = [
     name: "ai-token-budget",
     description: "AI instruction files: the approximate token count should stay within the budget, since agents load the file into their context.",
     aiInstructions: true,
+    // Off unless turned on: the status bar shows the count either way.
+    defaultEnabled: false,
     options: { maxTokens: { type: "integer", minimum: 1, default: 5000 } },
     run: checkTokenBudget,
   },
