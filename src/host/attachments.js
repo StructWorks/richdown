@@ -29,6 +29,12 @@ const EXTENSIONS = {
   "image/vnd.microsoft.icon": "ico",
 };
 
+// Extensions that name the same image type.
+const EXTENSION_ALIASES = {
+  jpg: ["jpg", "jpeg"],
+  tiff: ["tiff", "tif"],
+};
+
 const LOCATIONS = ["documentFolder", "subfolder", "workspaceFolder"];
 
 function normalizeAttachmentSettings(settings = {}) {
@@ -91,10 +97,17 @@ function sanitizeAttachmentName(name, mimeType) {
     .replace(/^[.\s]+|[.\s]+$/g, "")
     .slice(0, 180);
   const extension = extensionForMimeType(mimeType) ?? "png";
-  if (!base) {
+  // The extension always follows the image type, so a dropped "page.html"
+  // sent as an image cannot be saved as a page.
+  const dot = base.lastIndexOf(".");
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const own = dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
+  if (!stem) {
     return `image.${extension}`;
   }
-  return /\.[A-Za-z0-9]{2,5}$/.test(base) ? base : `${base}.${extension}`;
+  return (EXTENSION_ALIASES[extension] ?? [extension]).includes(own)
+    ? base
+    : `${stem}.${extension}`;
 }
 
 // The first of "name.png", "name 1.png", "name 2.png", ... for which

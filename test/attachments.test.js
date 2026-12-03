@@ -43,6 +43,10 @@ describe("attachment helpers", () => {
     expect(sanitizeAttachmentName("../../etc/x:y?.png", "image/png")).toBe("x-y-.png");
     expect(sanitizeAttachmentName("photo", "image/webp")).toBe("photo.webp");
     expect(sanitizeAttachmentName("...", "image/gif")).toBe("image.gif");
+    // The extension follows the image type.
+    expect(sanitizeAttachmentName("page.html", "image/png")).toBe("page.png");
+    expect(sanitizeAttachmentName("photo.JPEG", "image/jpeg")).toBe("photo.JPEG");
+    expect(sanitizeAttachmentName("photo.png", "image/jpeg")).toBe("photo.jpg");
   });
 
   it("numbers names that are taken", async () => {
