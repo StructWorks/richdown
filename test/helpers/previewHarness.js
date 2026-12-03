@@ -50,6 +50,7 @@ export function createPreviewHarness({
   mermaidScriptUri = "",
   attach = false,
   exportMode = false,
+  noteEmbeds = null,
   extraExtensions = [],
 } = {}) {
   const calls = { postMessage: [], errors: [], measures: [] };
@@ -72,6 +73,7 @@ export function createPreviewHarness({
     requestEditorMeasure: (view) => calls.measures.push(view),
     getSettings: () => activeSettings,
     exportMode,
+    noteEmbeds,
   });
 
   // The view is deliberately left detached from the document by default:

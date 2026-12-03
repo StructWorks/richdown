@@ -7,6 +7,7 @@
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
 import { findHeadingAnchor } from "../codemirror/completions.js";
+import { findBlockIdLine } from "../../../host/embedSections.js";
 
 const setRevealHighlight = StateEffect.define();
 const revealMark = Decoration.mark({ class: "cm-richdown-reveal-match" });
@@ -44,6 +45,15 @@ export function resolveRevealRange(doc, target) {
       to: Math.max(anchor, head),
       heading: false,
     };
+  }
+  if (typeof target?.anchor === "string" && target.anchor.startsWith("^")) {
+    // An Obsidian block id, from a [[note#^id]] link.
+    const index = findBlockIdLine(doc.toString(), target.anchor);
+    if (index < 0) {
+      return null;
+    }
+    const line = doc.line(index + 1);
+    return { anchor: line.from, head: line.from, from: line.from, to: line.to, heading: false };
   }
   if (typeof target?.anchor === "string") {
     const heading = findHeadingAnchor(doc, target.anchor);

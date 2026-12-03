@@ -412,7 +412,7 @@ describe("Orca editor host", () => {
       ),
     };
     const { host, received } = await createHost(fake);
-    expect(host.initial.capabilities).toEqual({ saveAttachment: true });
+    expect(host.initial.capabilities).toEqual({ saveAttachment: true, readEmbed: true });
 
     host.postMessage({
       type: "saveAttachment",
@@ -438,6 +438,44 @@ describe("Orca editor host", () => {
     await vi.waitFor(() => expect(received).toHaveLength(1));
     expect(received[0]).toMatchObject({ type: "attachmentSaved", requestId: "a2" });
     expect(received[0].error).toBeTruthy();
+  });
+
+  it("reads embedded notes and opens wikilinks through the worker", async () => {
+    const fake = createFakeOrca();
+    fake.orca.plugin = {
+      request: vi.fn(async (name) =>
+        name === "richdown.locateDocument"
+          ? { documentPaths: ["/ws/notes.md"], workspaceRoot: "/ws" }
+          : name === "richdown.readEmbed"
+            ? { found: true, markdown: "# Other", path: "/ws/Other.md" }
+            : { opened: true },
+      ),
+    };
+    const { host, received } = await createHost(fake);
+
+    host.postMessage({ type: "readEmbed", requestId: "e1", target: "Other", subpath: "", chain: [] });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(received[0]).toEqual({
+      type: "embedResolved",
+      requestId: "e1",
+      found: true,
+      markdown: "# Other",
+      path: "/ws/Other.md",
+    });
+
+    host.postMessage({ type: "openWikilink", href: "Other#^block" });
+    await vi.waitFor(() =>
+      expect(fake.orca.plugin.request).toHaveBeenCalledWith(
+        "richdown.openNote",
+        { target: "Other", documentPaths: ["/ws/notes.md"], workspaceRoot: "/ws" },
+        { timeoutMs: 30_000 },
+      ),
+    );
+
+    // A link into this document scrolls to it.
+    host.postMessage({ type: "openWikilink", href: "#^block" });
+    await vi.waitFor(() => expect(received).toHaveLength(2));
+    expect(received[1]).toEqual({ type: "reveal", target: { anchor: "^block" } });
   });
 
   it("answers no tags when the worker cannot list them", async () => {

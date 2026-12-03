@@ -14,7 +14,7 @@ import {
 import { markdown } from "@codemirror/lang-markdown";
 import { yamlFrontmatter } from "@codemirror/lang-yaml";
 import { syntaxHighlighting } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
+import { EditorState, Prec } from "@codemirror/state";
 import {
   EditorView,
   highlightActiveLineGutter,
@@ -58,6 +58,7 @@ import { createChatEditsBanner } from "./rich-editor/presentation/chatEdits/chat
 import { createFallbackEditor } from "./rich-editor/presentation/fallback/fallbackEditor.js";
 import { createInlineMarkdownSupport } from "./rich-editor/presentation/markdown/inlineMarkdown.js";
 import { createMathRenderer } from "./rich-editor/presentation/math/mathRenderer.js";
+import { createNoteEmbeds } from "./rich-editor/presentation/embeds/noteEmbeds.js";
 import { createOutlineNavigation } from "./rich-editor/presentation/outline/outlineNavigation.js";
 import {
   revealHighlightField,
@@ -161,6 +162,17 @@ const attachments = createAttachmentSupport({
 const markdownCompletion = createMarkdownCompletion({
   postMessage: (message) => host.postMessage(message),
 });
+// Note embeds (![[note]]), when the host can read notes; exports and hosts
+// without it show them as links.
+const noteEmbeds =
+  !exportMode && host.initial.capabilities?.readEmbed === true
+    ? createNoteEmbeds({
+        postMessage: (message) => host.postMessage(message),
+        createEmbeddedView,
+        requestEditorMeasure,
+        onChange: () => previewExtensions.refreshInline(view),
+      })
+    : null;
 const previewExtensions = createPreviewExtensions({
   appendInlineMarkdown,
   findMarkdownImages,
@@ -174,6 +186,7 @@ const previewExtensions = createPreviewExtensions({
   wikilinkClassName,
   exportMode,
   mathRenderer,
+  noteEmbeds,
 });
 
 
@@ -200,6 +213,54 @@ function resolveExportImageSource(src) {
     // Keep the original source when it is not valid URI text.
   }
   return Promise.reject(new Error("Image could not be resolved."));
+}
+
+// The nested editors of note embeds: read-only, without gutters, sized to
+// their content.
+const embeddedViewTheme = Prec.highest(
+  EditorView.theme({
+    "&": { height: "auto", backgroundColor: "transparent" },
+    ".cm-scroller": { overflow: "visible" },
+    ".cm-content": { maxWidth: "none", margin: "0", padding: "2px 0" },
+  }),
+);
+
+function createEmbeddedView({ parent, doc, extensions }) {
+  return new EditorView({
+    parent,
+    state: EditorState.create({
+      doc,
+      extensions: [
+        ...extensions,
+        EditorView.editable.of(false),
+        syntaxHighlighting(markdownHighlightStyle),
+        yamlFrontmatter({ content: markdown({ extensions: GFM, codeLanguages }) }),
+        ...previewExtensions.extensions,
+        EditorView.domEventHandlers({
+          click(event, embedded) {
+            const linkTarget = findLinkAtClick(embedded, event);
+            if (!linkTarget) {
+              return false;
+            }
+            event.preventDefault();
+            if (linkTarget.footnote !== undefined) {
+              return revealFootnote(embedded, linkTarget.footnote);
+            }
+            host.postMessage(
+              linkTarget.tag !== undefined
+                ? { type: "openTag", tag: linkTarget.tag }
+                : { type: linkTarget.wikilink ? "openWikilink" : "openLink", href: linkTarget.href },
+            );
+            return true;
+          },
+        }),
+        EditorView.lineWrapping,
+        createEditorThemeExtension(),
+        createFeatureThemeExtension(),
+        embeddedViewTheme,
+      ],
+    }),
+  });
 }
 
 function reportRichdownError(context, error) {
@@ -443,6 +504,17 @@ host.onMessage((message) => {
 
   if (message.type === "wikilinksChanged") {
     wikilinkResolver.invalidate();
+    noteEmbeds?.invalidate();
+    return;
+  }
+
+  if (message.type === "embedResolved") {
+    noteEmbeds?.handleResolved(message);
+    return;
+  }
+
+  if (message.type === "embedsChanged") {
+    noteEmbeds?.invalidate();
     return;
   }
 

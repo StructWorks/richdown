@@ -39,6 +39,9 @@ export function createSyntaxPreviewDecorations({
   refreshPreviewDecorations,
   wikilinkClassName = () => "cm-wikilink",
   addInlineMathDecorations = () => {},
+  // (link, state) -> a widget drawing a note embed, or null to show the
+  // embed as a link (see embeds/noteEmbeds.js).
+  createNoteEmbedWidget = () => null,
 }) {
   const blockLineDecorations = ViewPlugin.fromClass(
     class {
@@ -858,6 +861,12 @@ export function createSyntaxPreviewDecorations({
             }),
           });
         }
+        continue;
+      }
+      const embedWidget = link.embed && !lineFocused ? createNoteEmbedWidget(link, state) : null;
+      if (embedWidget) {
+        imageRanges.push({ from, to });
+        ranges.push({ from, to, decoration: Decoration.replace({ widget: embedWidget }) });
         continue;
       }
       const marker = Decoration.mark({ class: "cm-markdown-marker" });

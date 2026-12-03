@@ -33,6 +33,7 @@ const {
 } = require('./src/host/wikilinks');
 const { scanMarkdown } = require('./src/host/markdownStructure');
 const { createTagIndex, tagSearchQuery } = require('./src/host/tagIndex');
+const { extractEmbedSection, rebaseRelativeLinks } = require('./src/host/embedSections');
 const {
   attachmentFileName,
   attachmentFolder,
@@ -138,6 +139,7 @@ function activate(context) {
   registerMarkdownEditorRouting(context);
   registerChatEditTracking(context);
   registerWikilinkFileIndex(context);
+  registerEmbedWatching(context);
   registerCommitDiffView(context);
   markdownQuality.register(context);
   void syncMarkdownEditorAssociations();
@@ -1788,8 +1790,22 @@ class RichdownEditorProvider {
     externalFileWatcher?.onDidCreate(handleWatchedFileChange);
 
     let lastChatEditsPending;
+    let embedsChangedTimer;
     const session = {
       ready: false,
+      // Files this editor shows in note embeds; when one changes the editor
+      // reads its embeds again.
+      embeddedPaths: new Set(),
+      notifyEmbedChange: filePath => {
+        if (!session.embeddedPaths.has(filePath)) {
+          return;
+        }
+        clearTimeout(embedsChangedTimer);
+        embedsChangedTimer = setTimeout(() => {
+          session.embeddedPaths.clear();
+          webviewPanel.webview.postMessage({ type: 'embedsChanged' });
+        }, 400);
+      },
       postMessage: message => webviewPanel.webview.postMessage(message),
       postLintDiagnostics: diagnostics => documentSync.postLintDiagnostics(diagnostics),
       refreshChatEdits: () => {
@@ -1813,8 +1829,8 @@ class RichdownEditorProvider {
       // of the document and then jump.
       takePendingReveal(documentKey),
       // Pasted and dropped images are saved next to a document that has a
-      // folder (see saveRichEditorAttachment).
-      { saveAttachment: !document.isUntitled }
+      // folder (see saveRichEditorAttachment); notes are embedded by name.
+      { saveAttachment: !document.isUntitled, readEmbed: true }
     );
     scheduleGitDiffUpdate(document.getText(), 0);
 
@@ -1874,6 +1890,7 @@ class RichdownEditorProvider {
       if (gitDiffUpdateTimer) {
         clearTimeout(gitDiffUpdateTimer);
       }
+      clearTimeout(embedsChangedTimer);
       if (externalFileUpdateTimer) {
         clearTimeout(externalFileUpdateTimer);
       }
@@ -1954,6 +1971,15 @@ class RichdownEditorProvider {
           requestId: event.requestId,
           items: await collectWikilinkCompletionItems(document, event.target)
         });
+        return;
+      }
+
+      if (event.type === 'readEmbed') {
+        const embed = await readNoteEmbed(document, event);
+        if (embed.path && !embed.cycle) {
+          session.embeddedPaths.add(embed.path);
+        }
+        webviewPanel.webview.postMessage({ type: 'embedResolved', requestId: event.requestId, ...embed });
         return;
       }
 
@@ -2580,6 +2606,64 @@ const wikilinkFileIndex = createWikilinkFileIndex({
     }
   }
 });
+
+// The Markdown a note embed (![[note]], ![[note#Heading]], ![[note#^id]])
+// shows: the named note, cut to its section or block (see
+// src/host/embedSections.js), with relative links rewritten to work from the
+// embedding document. Notes that embed themselves are reported as a cycle.
+async function readNoteEmbed(document, request) {
+  try {
+    const target = typeof request.target === 'string' ? request.target : '';
+    const file = await findWikilinkFile(document, target);
+    if (!file || !isPathWithinAllowedScope(file, document.uri)) {
+      return { found: false };
+    }
+    if (!/\.(?:md|markdown)$/i.test(file)) {
+      // Other files (.base, .canvas, PDFs) are not drawn here.
+      return { found: false, unsupported: true };
+    }
+    const chain = Array.isArray(request.chain) ? request.chain : [];
+    if (file === document.uri.fsPath || chain.includes(file)) {
+      return { found: true, cycle: true, path: file };
+    }
+    const open = vscode.workspace.textDocuments.find(candidate => candidate.uri.fsPath === file);
+    const text = open
+      ? open.getText()
+      : Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.file(file))).toString('utf8');
+    const section = extractEmbedSection(normalizeToLf(text), request.subpath);
+    if (!section.found) {
+      return { found: false, missingSection: true, path: file };
+    }
+    return {
+      found: true,
+      path: file,
+      title: path.basename(file).replace(/\.(?:md|markdown)$/i, ''),
+      markdown: rebaseRelativeLinks(section.markdown, path.dirname(file), path.dirname(document.uri.fsPath))
+    };
+  } catch (error) {
+    return { found: false };
+  }
+}
+
+function notifyEmbedChange(filePath) {
+  for (const session of richEditorSessions.values()) {
+    session.notifyEmbedChange?.(filePath);
+  }
+}
+
+// Embedded notes that change, in an editor or on disk, are read again.
+function registerEmbedWatching(context) {
+  const watcher = vscode.workspace.createFileSystemWatcher('**/*.{md,markdown}', true, false, true);
+  context.subscriptions.push(
+    watcher,
+    watcher.onDidChange(uri => notifyEmbedChange(uri.fsPath)),
+    vscode.workspace.onDidChangeTextDocument(event => {
+      if (event.contentChanges.length > 0 && event.document.uri.scheme === 'file') {
+        notifyEmbedChange(event.document.uri.fsPath);
+      }
+    })
+  );
+}
 
 // Saves an image pasted or dropped into the rich editor where the
 // richdown.attachments.* settings say (see src/host/attachments.js) and

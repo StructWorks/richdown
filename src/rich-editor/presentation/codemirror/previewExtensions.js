@@ -37,6 +37,7 @@ import { createFootnoteSectionField, referenceIndexField } from "./referenceLink
 import { obsidianCommentField } from "./obsidianSyntax.js";
 import { createMathPreview } from "../math/mathPreview.js";
 import { createMathRenderer } from "../math/mathRenderer.js";
+import { embedContext, MAX_EMBED_DEPTH } from "../embeds/noteEmbeds.js";
 
 export function createPreviewExtensions({
   appendInlineMarkdown,
@@ -52,6 +53,8 @@ export function createPreviewExtensions({
   exportMode = false,
   katexScriptUri = "",
   mathRenderer = createMathRenderer({ katexScriptUri }),
+  // embeds/noteEmbeds.js, when the host can read notes for ![[note]].
+  noteEmbeds = null,
 }) {
   let previewDecorationRevision = 0;
 
@@ -134,6 +137,12 @@ export function createPreviewExtensions({
     refreshPreviewDecorations,
     wikilinkClassName,
     addInlineMathDecorations: (...args) => mathPreview.addInlineMathDecorations(...args),
+    createNoteEmbedWidget: (link, state) => {
+      const context = state.facet(embedContext);
+      return noteEmbeds && context.depth < MAX_EMBED_DEPTH
+        ? new noteEmbeds.NoteEmbedWidget(link, context)
+        : null;
+    },
   });
   
   const isRefreshTransaction = (transaction) =>

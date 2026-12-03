@@ -14,9 +14,11 @@
 // - images come from the plugin's worker (adapters/orcaImageLoader.js), which
 //   finds the open file by its text and reads the images next to it;
 // - web links open through orca.shell, and links within the document scroll to
-//   their target. Other requests that need the file system (links to other
-//   files, wikilinks, path completions) are answered empty so the editor shows
-//   them the way it does without a host.
+//   their target; wikilinks to other notes open them through the worker, and
+//   the worker reads embedded notes, saves pasted images and lists tags.
+//   Other requests that need the file system (links to other files, path
+//   completions) are answered empty so the editor shows them the way it does
+//   without a host.
 import {
   attachmentLinkFormats,
   mermaidPreviewSizes,
@@ -92,6 +94,9 @@ export async function createOrcaEditorHost({
 
   syncColorSchemeClass();
   orca.on?.("theme", () => syncColorSchemeClass());
+  // Orca does not tell the frame when other files change; embedded notes are
+  // read again when the person comes back to the editor.
+  window.addEventListener?.("focus", () => deliver({ type: "embedsChanged" }));
 
   // The text as the file was opened identifies the file; it is looked up the
   // first time an image needs the document's folder.
@@ -234,6 +239,38 @@ export async function createOrcaEditorHost({
     requestHostCompletions(message) {
       deliver({ type: "hostCompletions", requestId: message.requestId, items: [] });
     },
+    readEmbed(message) {
+      locateDocument()
+        .then(({ documentPaths, workspaceRoot }) =>
+          requestWorker("richdown.readEmbed", {
+            target: message.target,
+            subpath: message.subpath,
+            chain: message.chain,
+            documentPaths,
+            workspaceRoot,
+          }),
+        )
+        .then(
+          (result) => result ?? { found: false },
+          () => ({ found: false }),
+        )
+        .then((result) => deliver({ type: "embedResolved", requestId: message.requestId, ...result }));
+    },
+    openWikilink(message) {
+      const href = typeof message.href === "string" ? message.href : "";
+      const hash = href.indexOf("#");
+      const target = (hash >= 0 ? href.slice(0, hash) : href).trim();
+      if (!target) {
+        // [[#Heading]] and [[#^id]] point into this document.
+        openLink(`#${encodeURIComponent(href.slice(hash + 1))}`);
+        return;
+      }
+      locateDocument()
+        .then(({ documentPaths, workspaceRoot }) =>
+          requestWorker("richdown.openNote", { target, documentPaths, workspaceRoot }),
+        )
+        .catch((error) => console.warn("[Richdown] Could not open the note", error));
+    },
     saveAttachment(message) {
       locateDocument()
         .then(({ documentPaths, workspaceRoot }) =>
@@ -309,7 +346,7 @@ export async function createOrcaEditorHost({
       imageMap: {},
       reveal: null,
       // The worker saves pasted and dropped images beside the file.
-      capabilities: { saveAttachment: session.readOnly !== true },
+      capabilities: { saveAttachment: session.readOnly !== true, readEmbed: true },
     },
     resolveImageSource: (source) =>
       pluginSettings.remoteImages === false && /^\s*<?https?:/i.test(source)

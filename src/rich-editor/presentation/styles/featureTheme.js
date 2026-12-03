@@ -98,6 +98,47 @@ export function createFeatureThemeExtension() {
     ".cm-line:not(.cm-activeLine) .cm-tag, .cm-table-preview .cm-tag, .cm-callout-preview .cm-tag": {
       cursor: "pointer",
     },
+    ".cm-block-id": {
+      color: "var(--rip-muted)",
+      opacity: "0.55",
+      fontSize: "0.85em",
+    },
+    // Note embeds (![[note]]).
+    ".cm-embed": {
+      display: "block",
+      margin: "0.3em 0",
+      border: "1px solid var(--rip-border)",
+      borderLeft: "3px solid var(--rip-link)",
+      borderRadius: "6px",
+      padding: "0.35em 0.9em 0.5em",
+      backgroundColor: "color-mix(in srgb, var(--rip-panel) 55%, transparent)",
+      whiteSpace: "normal",
+    },
+    ".cm-embed-title": {
+      display: "inline-block",
+      marginBottom: "0.2em",
+      color: "var(--rip-link)",
+      fontSize: "0.86em",
+      fontWeight: "650",
+      textDecoration: "none",
+      cursor: "pointer",
+    },
+    ".cm-embed-title:hover": {
+      textDecoration: "underline",
+    },
+    ".cm-embed-note, .cm-embed-loading": {
+      color: "var(--rip-muted)",
+      fontSize: "0.9em",
+    },
+    ".cm-embed.cm-embed-missing": {
+      borderStyle: "dashed",
+      opacity: "0.7",
+    },
+    ".cm-embed-frame": {
+      width: "100%",
+      minHeight: "240px",
+      border: "0",
+    },
     // Footnotes and reference links.
     ".cm-footnote-ref": {
       position: "relative",

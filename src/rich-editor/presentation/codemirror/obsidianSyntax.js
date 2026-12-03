@@ -5,6 +5,7 @@
 //                   exports, as Obsidian leaves it out of reading view
 //   #tag #a/b       a tag chip; a click asks the host to open the tag
 //                   ("openTag"), Cmd/Ctrl+click on the caret's line
+//   text ^block-id  the block id faded (#51)
 //
 // Comments may run over several lines, so they are found for the whole
 // document in a state field (rebuilt only when an edit could change them).
@@ -17,6 +18,10 @@ const COMMENT_CHARACTERS = /[%`~\n]/;
 const CODE_NODES = new Set(["InlineCode", "FencedCode", "CodeBlock", "CodeText", "HTMLBlock", "CommentBlock"]);
 
 const markerMark = Decoration.mark({ class: "cm-markdown-marker" });
+const blockIdMark = Decoration.mark({ class: "cm-block-id" });
+// An Obsidian block id ("^id") at the end of a line, which [[note#^id]]
+// links and embeds point to.
+const BLOCK_ID = /(?:^|\s)(\^[A-Za-z0-9-]+)\s*$/;
 const highlightMark = Decoration.mark({ class: "cm-highlight" });
 const commentMark = Decoration.mark({ class: "cm-obsidian-comment" });
 
@@ -103,6 +108,13 @@ export function addObsidianDecorations(state, line, ranges) {
       if (from < to) {
         ranges.push({ from, to, decoration: commentMark });
       }
+    }
+  }
+  const blockId = line.text.includes("^") ? BLOCK_ID.exec(line.text) : null;
+  if (blockId) {
+    const from = line.from + blockId.index + blockId[0].indexOf("^");
+    if (!isInsideCode(state, from)) {
+      ranges.push({ from, to: from + blockId[1].length, decoration: blockIdMark });
     }
   }
   if (!line.text.includes("==") && !line.text.includes("#")) {

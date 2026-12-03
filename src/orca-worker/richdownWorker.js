@@ -10,6 +10,11 @@
 //                             data (base64), source, settings }
 //     -> { path, name } | { error }: saves a pasted or dropped image (see
 //        host/attachments.js) beside the open document.
+//   richdown.readEmbed { target, subpath, chain, documentPaths, workspaceRoot }
+//     -> { found, markdown, path, title, cycle, missingSection }: the note a
+//        ![[note]] embed shows, cut by host/embedSections.js.
+//   richdown.openNote { target, documentPaths, workspaceRoot }
+//     -> { opened }: opens the note a wikilink names in an Orca editor tab.
 //   richdown.listTags { workspaceRoot }
 //     -> { tags: [{ label, detail }] }: the Obsidian tags of the workspace's
 //        Markdown files, for "#" completion.
@@ -29,6 +34,8 @@ import {
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createRemoteImageCache } from "./remoteImages.js";
 import { createTagIndex } from "../host/tagIndex.js";
+import { extractEmbedSection, rebaseRelativeLinks } from "../host/embedSections.js";
+import { resolveWikilinkTarget } from "../host/wikilinks.js";
 import {
   attachmentFileName,
   attachmentFolder,
@@ -237,7 +244,84 @@ export function createRichdownWorker({
     }
   }
 
-  return { locate, readImage, listTags, saveAttachment };
+  // The open document (one the frame named, inside a local workspace) and
+  // the workspace it is in.
+  async function documentOf(input) {
+    const { roots } = await workspaceRoots();
+    const documentPath = (Array.isArray(input?.documentPaths) ? input.documentPaths : []).find(
+      (candidate) =>
+        typeof candidate === "string" &&
+        isMarkdownPath(candidate) &&
+        roots.some((root) => isInsideFolder(candidate, root)),
+    );
+    if (!documentPath) {
+      return null;
+    }
+    return { documentPath, root: roots.find((root) => isInsideFolder(documentPath, root)) };
+  }
+
+  async function findNote(input) {
+    const document = await documentOf(input);
+    const target = typeof input?.target === "string" ? input.target : "";
+    if (!document || !target) {
+      return null;
+    }
+    const file = resolveWikilinkTarget(target, document.documentPath, await listFiles(document.root));
+    return file && isInsideFolder(file, document.root) ? { ...document, file } : null;
+  }
+
+  async function readEmbed(input) {
+    try {
+      const note = await findNote(input);
+      if (!note) {
+        return { found: false };
+      }
+      if (!isMarkdownPath(note.file)) {
+        return { found: false, unsupported: true };
+      }
+      const chain = Array.isArray(input.chain) ? input.chain : [];
+      if (note.file === note.documentPath || chain.includes(note.file)) {
+        return { found: true, cycle: true, path: note.file };
+      }
+      const section = extractEmbedSection(await readFile(note.file, "utf8"), input.subpath);
+      if (!section.found) {
+        return { found: false, missingSection: true, path: note.file };
+      }
+      return {
+        found: true,
+        path: note.file,
+        title: path.basename(note.file).replace(/\.(?:md|markdown)$/i, ""),
+        markdown: rebaseRelativeLinks(
+          section.markdown,
+          path.dirname(note.file),
+          path.dirname(note.documentPath),
+        ),
+      };
+    } catch (error) {
+      return { found: false };
+    }
+  }
+
+  async function openNote(input) {
+    const note = await findNote(input);
+    if (!note) {
+      return { opened: false };
+    }
+    const workspace = (await localWorkspaces()).find(
+      (candidate) => path.resolve(candidate.path) === note.root,
+    );
+    if (!workspace) {
+      return { opened: false };
+    }
+    try {
+      await host.call("editor.open", { workspaceId: workspace.id, path: note.file });
+      return { opened: true };
+    } catch (error) {
+      return { opened: false };
+    }
+  }
+
+  return { locate, readImage, listTags, saveAttachment, readEmbed, openNote };
 }
 
 async function answerChunk({ etag, mime, size, offset, knownEtag, read }) {
