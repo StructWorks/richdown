@@ -41,6 +41,7 @@ const {
   decodeAttachment,
   uniqueAttachmentName
 } = require('./src/host/attachments');
+const { createAiReviewController } = require('./src/host/aiReviewController');
 
 const richEditorViewType = 'richdown.richEditor';
 const legacyMarkdownEditorAssociationPatterns = ['*.md', '*.markdown'];
@@ -107,6 +108,13 @@ const markdownQuality = createMarkdownQuality(vscode, {
   },
   resolveMarkdownUri: resource => getMarkdownResourceUri(resource)
 });
+// Margin marks on lines AI agents wrote that nobody has reviewed yet (see
+// src/host/aiReviewController.js).
+const aiReviewMarks = createAiReviewController(vscode, {
+  runGit: async (cwd, args, options) =>
+    runGitCommand((await getGitApi())?.git?.path || 'git', cwd, args, options),
+  getGitApi
+});
 
 function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand('richdown.toggle', toggleMarkdownOpenMode));
@@ -142,6 +150,7 @@ function activate(context) {
   registerEmbedWatching(context);
   registerCommitDiffView(context);
   markdownQuality.register(context);
+  aiReviewMarks.register(context);
   void syncMarkdownEditorAssociations();
 }
 
@@ -1819,6 +1828,8 @@ class RichdownEditorProvider {
     };
     const documentKey = document.uri.toString();
     richEditorSessions.set(documentKey, session);
+    const aiReview = aiReviewMarks.attach(document, message => webviewPanel.webview.postMessage(message));
+    webviewPanel.onDidDispose(() => aiReview.dispose());
 
     webviewPanel.webview.html = getRichEditorHtml(
       this.context,
@@ -1905,6 +1916,10 @@ class RichdownEditorProvider {
     });
 
     webviewPanel.webview.onDidReceiveMessage(async event => {
+      if (aiReview.handleMessage(event)) {
+        return;
+      }
+
       if (event.type === 'ready') {
         session.ready = true;
         // A reloaded webview starts without the banner state and counts its

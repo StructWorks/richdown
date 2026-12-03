@@ -38,6 +38,7 @@ import { createMarkdownCompletion } from "./rich-editor/presentation/codemirror/
 import { createAttachmentSupport } from "./rich-editor/presentation/codemirror/attachments.js";
 import { blockSelectionHighlight } from "./rich-editor/presentation/codemirror/blockSelection.js";
 import { createGitDiffGutter } from "./rich-editor/presentation/codemirror/gitDiffGutter.js";
+import { createAiReviewGutter } from "./rich-editor/presentation/codemirror/aiReviewGutter.js";
 import { createHeadingCursorFilter } from "./rich-editor/presentation/codemirror/headingCursor.js";
 import { createLintDecorations } from "./rich-editor/presentation/codemirror/lintDecorations.js";
 import { findLinkAtClick } from "./rich-editor/presentation/codemirror/links.js";
@@ -113,6 +114,13 @@ const chatEditsBanner = createChatEditsBanner({
   postMessage: (message) => host.postMessage(message),
 });
 const gitDiffGutter = createGitDiffGutter(initialGitDiffChanges);
+// Unreviewed AI-written lines; the host sends them as "aiReview" messages.
+// The setting is read on every redraw, so the settings menu toggles it.
+const aiReviewGutter = createAiReviewGutter({
+  postMessage: (message) => host.postMessage(message),
+  isEnabled: () => settings.aiReviewMarks,
+});
+let latestAiReviewLines = [];
 const lintDecorations = createLintDecorations();
 const settingsMenu = createSettingsMenuController({
   getSettings: () => settings,
@@ -305,6 +313,8 @@ queueMicrotask(() => {
               ]
             : [
                 gitDiffGutter.extension,
+                // Read-only files cannot be reviewed here, so no marks.
+                ...(readOnly ? [] : [aiReviewGutter.extension]),
                 lintDecorations.extension,
                 lineNumbers(),
                 history(),
@@ -448,6 +458,9 @@ queueMicrotask(() => {
       settingsMenu.render();
       outlineNavigation.render(view);
       gitDiffGutter.update(view, latestGitDiffChanges);
+      if (!readOnly) {
+        aiReviewGutter.update(view, latestAiReviewLines);
+      }
       lintDecorations.update(view, latestLintDiagnostics);
       if (initialReveal) {
         // Applied before the first paint, so the editor opens at the target
@@ -533,6 +546,14 @@ host.onMessage((message) => {
   if (message.type === "gitDiff") {
     latestGitDiffChanges = message.changes || [];
     gitDiffGutter.update(view, latestGitDiffChanges);
+    return;
+  }
+
+  if (message.type === "aiReview") {
+    latestAiReviewLines = message.lines || [];
+    if (!readOnly) {
+      aiReviewGutter.update(view, latestAiReviewLines);
+    }
     return;
   }
 

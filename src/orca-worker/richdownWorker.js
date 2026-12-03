@@ -18,6 +18,8 @@
 //   richdown.listTags { workspaceRoot }
 //     -> { tags: [{ label, detail }] }: the Obsidian tags of the workspace's
 //        Markdown files, for "#" completion.
+//   richdown.aiReview, richdown.markReviewed
+//     the AI review marks; see ./aiReview.js.
 //
 // Only workspaces on this machine are searched; paths the frame sends back are
 // checked against them again before any file is read.
@@ -43,6 +45,7 @@ import {
   decodeAttachment,
   uniqueAttachmentName,
 } from "../host/attachments.js";
+import { createWorkerAiReview } from "./aiReview.js";
 import {
   createWorkspaceFileIndex,
   isInsideFolder,
@@ -59,6 +62,7 @@ export function createRichdownWorker({
   remoteImages = createRemoteImageCache(),
   workspaceTtlMs = 10_000,
   now = Date.now,
+  runGit,
 }) {
   let workspaceList = null;
   const tagIndexes = new Map();
@@ -321,7 +325,18 @@ export function createRichdownWorker({
     }
   }
 
-  return { locate, readImage, listTags, saveAttachment, readEmbed, openNote };
+  const aiReview = createWorkerAiReview({ workspaceRoots, runGit });
+
+  return {
+    locate,
+    readImage,
+    listTags,
+    saveAttachment,
+    readEmbed,
+    openNote,
+    aiReview: aiReview.lines,
+    markReviewed: aiReview.markReviewed,
+  };
 }
 
 async function answerChunk({ etag, mime, size, offset, knownEtag, read }) {

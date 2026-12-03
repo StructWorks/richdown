@@ -14,6 +14,9 @@
 //     onMessage(handler),       // host -> editor ("update", "settings", ...)
 //   }
 //
+// The AI review marks, for one, are "aiReview" from the host and
+// "markAiReviewed" from the editor (presentation/codemirror/aiReviewGutter.js).
+//
 // VS Code's webview is the default. Another embedder (the Orca plugin) installs
 // its own host before it loads src/richEditor.js.
 import { createVsCodeEditorHost } from "./vscodeWebviewPort.js";

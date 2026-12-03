@@ -18,7 +18,8 @@
 //   the worker reads embedded notes, saves pasted images and lists tags.
 //   Other requests that need the file system (links to other files, path
 //   completions) are answered empty so the editor shows them the way it does
-//   without a host.
+//   without a host;
+// - AI review marks come from the worker too (adapters/orcaAiReview.js).
 import {
   attachmentLinkFormats,
   mermaidPreviewSizes,
@@ -30,6 +31,7 @@ import { normalizeLineEndings } from "../domain/textChange.js";
 import { mergeText } from "../domain/textMerge.js";
 import { fingerprintText } from "../domain/textFingerprint.js";
 import { createOrcaImageLoader } from "./orcaImageLoader.js";
+import { createOrcaAiReview } from "./orcaAiReview.js";
 
 const CRLF = "\r\n";
 const LF = "\n";
@@ -129,10 +131,21 @@ export async function createOrcaEditorHost({
     request: requestWorker,
     locateDocument,
   });
+  const aiReview = createOrcaAiReview({
+    request: requestWorker,
+    hasWorker: () => typeof orca.plugin?.request === "function",
+    locateDocument,
+    deliver: (message) => deliver(message),
+    getText: () => toFileText(currentText),
+    isEnabled: () => pluginSettings.aiReviewMarks !== false,
+  });
 
   session.onReplace((value) => {
+    const previousText = currentText;
     lineEnding = detectLineEnding(value) ?? lineEnding;
     currentText = normalizeLineEndings(value);
+    // Outside writes are an agent's (or another program's) lines.
+    aiReview.recordOutsideChange(previousText, currentText);
     deliver({ type: "update", text: currentText });
     scheduleLint(0);
   });
@@ -147,6 +160,7 @@ export async function createOrcaEditorHost({
     if (pluginSettings.lintEnabled !== previousLintEnabled) {
       scheduleLint(0);
     }
+    aiReview.schedule(0);
   });
 
   // Replies arrive after the request returns, as window messages do in VS
@@ -212,6 +226,9 @@ export async function createOrcaEditorHost({
   const handlers = {
     ready() {
       scheduleLint(0);
+      if (session.readOnly !== true) {
+        aiReview.start();
+      }
     },
     edit(message) {
       if (typeof message.text !== "string") {
@@ -220,6 +237,10 @@ export async function createOrcaEditorHost({
       currentText = message.text;
       session.change(toFileText(message.text));
       scheduleLint();
+      aiReview.schedule();
+    },
+    markAiReviewed(message) {
+      void aiReview.markReviewed(message);
     },
     formatDocument: applyFormat,
     openLink(message) {
@@ -328,6 +349,9 @@ export async function createOrcaEditorHost({
         orca.settings?.set(setting.key, value).catch((error) => {
           console.warn(`[Richdown] Could not save setting ${setting.key}`, error);
         });
+        if (setting.key === "aiReviewMarks") {
+          aiReview.schedule(0);
+        }
       }
       return;
     }
