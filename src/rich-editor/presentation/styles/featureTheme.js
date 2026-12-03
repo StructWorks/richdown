@@ -139,7 +139,11 @@ export function createFeatureThemeExtension() {
       minHeight: "240px",
       border: "0",
     },
-    // Footnotes and reference links.
+    // Footnotes and reference links. "[text]" without a definition is text.
+    ".cm-literal-brackets, .cm-literal-brackets *": {
+      color: "var(--rip-fg) !important",
+      textDecoration: "none !important",
+    },
     ".cm-footnote-ref": {
       position: "relative",
       padding: "0 0.12em",

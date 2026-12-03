@@ -628,6 +628,7 @@ export function createSyntaxPreviewDecorations({
   }
 
   const markdownMarker = Decoration.mark({ class: "cm-markdown-marker" });
+  const literalBracketsMark = Decoration.mark({ class: "cm-literal-brackets" });
   // The "```lang" and "```" of a fenced code block, which sit alone on their
   // lines and are styled apart from inline markers.
   const codeFenceMarker = Decoration.mark({
@@ -763,6 +764,14 @@ export function createSyntaxPreviewDecorations({
           ) {
             if (!(nodeName === "Link" && isCalloutMarkerLink(view.state.doc, node))) {
               bracketLinkRanges.push({ from: node.from, to: node.to });
+              // The syntax highlighter colors every parsed link; plain
+              // brackets read as text.
+              if (
+                nodeName === "Link" &&
+                !rangeIntersectsRanges(node.from, node.to, referenceRanges)
+              ) {
+                ranges.push({ from: node.from, to: node.to, decoration: literalBracketsMark });
+              }
               return;
             }
           }

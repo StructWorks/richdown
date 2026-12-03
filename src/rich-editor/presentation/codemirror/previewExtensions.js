@@ -156,7 +156,8 @@ export function createPreviewExtensions({
   });
 
   const whitespaceMarkers = createWhitespaceMarkers({
-    isEnabled: () => getSettings().showWhitespace === true,
+    // A writing aid: never part of an export.
+    isEnabled: () => !exportMode && getSettings().showWhitespace === true,
     isRefresh: isRefreshTransaction,
   });
 
