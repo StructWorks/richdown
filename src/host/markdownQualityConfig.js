@@ -16,9 +16,15 @@
 // A section can be `false` or `{ "enabled": false }` to turn the formatter or
 // the linter off for the project. `default` switches every rule the file does
 // not list on or off; without it, unlisted rules keep their built-in default.
+//
+// "lint": { "aiInstructions": { "files": [...] } } replaces the file name and
+// path patterns that pick AI agent instruction files (CLAUDE.md, AGENTS.md,
+// SKILL.md, ...), the only files the ai-* rules run on. `false` or `[]` turns
+// them off everywhere.
 
 const { formatRules } = require("./markdownFormatter");
 const { lintRules, severities } = require("./markdownLinter");
+const { defaultAiInstructionFiles } = require("./aiInstructionRules");
 
 const configFileName = ".richdownrc.json";
 
@@ -113,15 +119,34 @@ function resolveFormatRule(rule, section) {
   return resolveOptions(rule, options);
 }
 
-// { enabled, rules } with rules mapping each lint rule name to
-// { severity, options }, or null when the rule is off.
+// { enabled, rules, aiInstructionFiles } with rules mapping each lint rule
+// name to { severity, options }, or null when the rule is off, and
+// aiInstructionFiles the patterns lintMarkdown's fileOptions take.
 function resolveLintConfig(config) {
   const section = readSection(config?.lint);
   const rules = {};
   for (const rule of lintRules) {
     rules[rule.name] = resolveLintRule(rule, section);
   }
-  return { enabled: section.enabled, rules };
+  return {
+    enabled: section.enabled,
+    rules,
+    aiInstructionFiles: resolveAiInstructionFiles(config?.lint),
+  };
+}
+
+function resolveAiInstructionFiles(lint) {
+  const value = isPlainObject(lint) ? lint.aiInstructions : undefined;
+  if (value === false) {
+    return [];
+  }
+  const files = isPlainObject(value) ? value.files : undefined;
+  if (!Array.isArray(files)) {
+    return [...defaultAiInstructionFiles];
+  }
+  return files
+    .filter((file) => typeof file === "string" && file.trim() !== "")
+    .map((file) => file.trim());
 }
 
 function resolveLintRule(rule, section) {
@@ -193,7 +218,17 @@ function createDefaultConfigText() {
     }
     lines.push(`      "${rule.name}": ${value}${index < formatRules.length - 1 ? "," : ""}`);
   });
-  lines.push("    }", "  },", '  "lint": {', '    "rules": {');
+  lines.push(
+    "    }",
+    "  },",
+    '  "lint": {',
+    "    // AI agent instruction files: the ai-* rules run only on files matching these",
+    '    // names or path globs ("*", "**/", "{a,b}"; case is ignored).',
+    '    "aiInstructions": {',
+    `      "files": ${JSON.stringify(defaultAiInstructionFiles)}`,
+    "    },",
+    '    "rules": {',
+  );
   lintRules.forEach((rule, index) => {
     const severity = rule.defaultSeverity || "warning";
     const optionsValue = rule.options
@@ -269,7 +304,7 @@ function buildConfigSchema() {
       },
     ],
   });
-  const section = (description, rules, ruleSchema) => ({
+  const section = (description, rules, ruleSchema, extraProperties = {}) => ({
     description,
     anyOf: [
       { type: "boolean", const: false },
@@ -290,11 +325,32 @@ function buildConfigSchema() {
             properties: Object.fromEntries(rules.map((rule) => [rule.name, ruleSchema(rule)])),
             additionalProperties: false,
           },
+          ...extraProperties,
         },
         additionalProperties: false,
       },
     ],
   });
+  const aiInstructions = {
+    description:
+      "AI agent instruction files (CLAUDE.md, AGENTS.md, SKILL.md, ...), the only files the ai-* lint rules run on. Set to false to turn those rules off everywhere.",
+    anyOf: [
+      { type: "boolean", const: false },
+      {
+        type: "object",
+        properties: {
+          files: {
+            type: "array",
+            items: { type: "string" },
+            default: defaultAiInstructionFiles,
+            description:
+              'File names, or path globs matched against the end of the path ("*" within a folder, "**/" across folders, "{a,b}" alternatives). Case is ignored. Replaces the default list.',
+          },
+        },
+        additionalProperties: false,
+      },
+    ],
+  };
   return {
     $schema: "http://json-schema.org/draft-07/schema#",
     title: "Richdown formatter and lint configuration",
@@ -302,7 +358,12 @@ function buildConfigSchema() {
     properties: {
       $schema: { type: "string" },
       format: section("Formatter rules applied by \"Richdown: Format Document\" and on save.", formatRules, formatRuleSchema),
-      lint: section("Lint rules reported in the Problems panel and the Richdown editor.", lintRules, lintRuleSchema),
+      lint: section(
+        "Lint rules reported in the Problems panel and the Richdown editor.",
+        lintRules,
+        lintRuleSchema,
+        { aiInstructions },
+      ),
     },
     additionalProperties: false,
   };

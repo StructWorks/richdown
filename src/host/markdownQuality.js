@@ -6,7 +6,13 @@
 // Document (as a formatting provider), and on save when
 // `richdown.formatOnSave` is on. Both read the nearest .richdownrc.json above
 // the document; `vscode` is passed in so the rule modules stay free of it.
+//
+// A status bar item also shows the approximate token count of the active
+// Markdown document (src/host/markdownStatistics.js), with its characters and
+// lines in the tooltip.
 
+const fs = require("fs");
+const os = require("os");
 const { formatMarkdown } = require("./markdownFormatter");
 const { lintMarkdown } = require("./markdownLinter");
 const {
@@ -17,11 +23,26 @@ const {
   resolveLintConfig,
 } = require("./markdownQualityConfig");
 const { applyLineEnding, normalizeToLf } = require("./lineEndings");
+const {
+  computeMarkdownStatistics,
+  formatCount,
+  formatTokenCount,
+} = require("./markdownStatistics");
 
 const lintedSchemes = new Set(["file", "untitled", "vscode-remote", "vscode-vfs"]);
 const lintDelayMs = 300;
+const statisticsDelayMs = 300;
 
-function createMarkdownQuality(vscode, { onDiagnostics = () => {}, resolveMarkdownUri } = {}) {
+// `fileExists` and `homeDir` let tests stand in for the file system.
+function createMarkdownQuality(
+  vscode,
+  {
+    onDiagnostics = () => {},
+    resolveMarkdownUri,
+    fileExists = (filePath) => fs.existsSync(filePath),
+    homeDir = os.homedir(),
+  } = {},
+) {
   const diagnostics = vscode.languages.createDiagnosticCollection("richdown");
   const configDiagnostics = vscode.languages.createDiagnosticCollection("richdown-config");
   // Directory uri -> Promise<{ config, uri }> for the .richdownrc.json that
@@ -128,9 +149,73 @@ function createMarkdownQuality(vscode, { onDiagnostics = () => {}, resolveMarkdo
     const lintConfig = resolveLintConfig(config);
     const results =
       isLintEnabled() && lintConfig.enabled
-        ? lintMarkdown(normalizeToLf(document.getText()), lintConfig.rules)
+        ? lintMarkdown(normalizeToLf(document.getText()), lintConfig.rules, {
+            ...describeDocumentFile(document),
+            aiInstructionFiles: lintConfig.aiInstructionFiles,
+          })
         : [];
     publish(document.uri, results);
+  }
+
+  // What the AI instruction file rules need to know about the document's
+  // file. The extension runs on the UI side, so only local files can be
+  // checked for broken references; other schemes still get the rules that
+  // only read the text.
+  function describeDocumentFile(document) {
+    const { uri } = document;
+    if (uri.scheme === "untitled") {
+      return {};
+    }
+    const local = uri.scheme === "file";
+    const folder = vscode.workspace.getWorkspaceFolder(uri);
+    return {
+      filePath: local ? uri.fsPath : uri.path,
+      workspaceRoot: folder ? (local ? folder.uri.fsPath : folder.uri.path) : undefined,
+      homeDir: local ? homeDir : undefined,
+      fileExists: local ? fileExists : undefined,
+    };
+  }
+
+  // --- Token count in the status bar --------------------------------------
+
+  let statisticsItem = null;
+  let statisticsTimer;
+
+  function activeMarkdownDocument() {
+    const uri = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input?.uri;
+    if (!uri) {
+      return undefined;
+    }
+    const key = uri.toString();
+    return vscode.workspace.textDocuments.find(
+      (document) => document.uri.toString() === key && isQualityDocument(document),
+    );
+  }
+
+  function updateStatistics() {
+    clearTimeout(statisticsTimer);
+    statisticsTimer = undefined;
+    if (!statisticsItem) {
+      return;
+    }
+    const document = activeMarkdownDocument();
+    if (!document) {
+      statisticsItem.hide();
+      return;
+    }
+    const statistics = computeMarkdownStatistics(normalizeToLf(document.getText()));
+    statisticsItem.text = formatTokenCount(statistics.tokens);
+    statisticsItem.tooltip = [
+      `Approximate tokens: ${formatTokenCount(statistics.tokens)} (estimated; each model counts differently)`,
+      `Characters: ${formatCount(statistics.characters)}`,
+      `Lines: ${formatCount(statistics.lines)}`,
+    ].join("\n");
+    statisticsItem.show();
+  }
+
+  function scheduleStatistics(delay = statisticsDelayMs) {
+    clearTimeout(statisticsTimer);
+    statisticsTimer = setTimeout(updateStatistics, delay);
   }
 
   function publish(uri, results) {
@@ -252,11 +337,35 @@ function createMarkdownQuality(vscode, { onDiagnostics = () => {}, resolveMarkdo
     watcher.onDidChange(onConfigFileChange);
     watcher.onDidDelete(onConfigFileChange);
 
+    statisticsItem = vscode.window.createStatusBarItem(
+      "richdown.statistics",
+      vscode.StatusBarAlignment.Right,
+      100,
+    );
+    statisticsItem.name = "Richdown Token Count";
+
     disposables.push(
+      statisticsItem,
+      { dispose: () => clearTimeout(statisticsTimer) },
+      vscode.window.tabGroups.onDidChangeTabs(() => scheduleStatistics(0)),
+      vscode.window.tabGroups.onDidChangeTabGroups(() => scheduleStatistics(0)),
+      // A broken reference may have been fixed (or broken) by creating,
+      // deleting, or renaming a file.
+      vscode.workspace.onDidCreateFiles(() => relintOpenDocuments()),
+      vscode.workspace.onDidDeleteFiles(() => relintOpenDocuments()),
+      vscode.workspace.onDidRenameFiles(() => relintOpenDocuments()),
       watcher,
       vscode.workspace.onDidOpenTextDocument((document) => scheduleLint(document, 0)),
-      vscode.workspace.onDidChangeTextDocument((event) => scheduleLint(event.document)),
-      vscode.workspace.onDidCloseTextDocument((document) => clear(document.uri)),
+      vscode.workspace.onDidChangeTextDocument((event) => {
+        scheduleLint(event.document);
+        if (event.document === activeMarkdownDocument()) {
+          scheduleStatistics();
+        }
+      }),
+      vscode.workspace.onDidCloseTextDocument((document) => {
+        clear(document.uri);
+        scheduleStatistics(0);
+      }),
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
         configCache.clear();
         relintOpenDocuments();
@@ -286,6 +395,7 @@ function createMarkdownQuality(vscode, { onDiagnostics = () => {}, resolveMarkdo
     );
     context.subscriptions.push(...disposables);
     relintOpenDocuments();
+    updateStatistics();
   }
 
   return {

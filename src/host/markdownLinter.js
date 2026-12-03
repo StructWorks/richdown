@@ -10,6 +10,10 @@
 //   <!-- richdown-lint-disable rule-a -->  ...  <!-- richdown-lint-enable rule-a -->
 //
 // A directive without rule names applies to every rule.
+//
+// Rules marked `aiInstructions` only run on AI agent instruction files
+// (CLAUDE.md, AGENTS.md, SKILL.md, ...; see src/host/aiInstructionRules.js),
+// which lintMarkdown recognizes by the file path in its third argument.
 
 const {
   collectSuppressions,
@@ -27,6 +31,14 @@ const {
   maskNonProse,
   mixedStyleOptions,
 } = require("./japaneseRules");
+const {
+  checkBrokenReferences,
+  checkDuplicateInstructions,
+  checkHeadingStructure,
+  checkSkillFrontMatter,
+  checkTokenBudget,
+  describeLintedFile,
+} = require("./aiInstructionRules");
 
 const lintRules = [
   {
@@ -203,21 +215,66 @@ const lintRules = [
     options: japaneseLineRules["ja-symbol-width"].options,
     run: (context) => checkJapaneseLines(context, "ja-symbol-width"),
   },
+  // AI agent instruction file rules (src/host/aiInstructionRules.js). They run
+  // only on the files "lint.aiInstructions.files" names.
+  {
+    name: "ai-broken-reference",
+    description: "AI instruction files: @path imports, relative links, and file paths in code spans should point to files that exist. Code blocks are not checked.",
+    aiInstructions: true,
+    run: checkBrokenReferences,
+  },
+  {
+    name: "ai-skill-frontmatter",
+    description: "AI instruction files: SKILL.md needs front matter with a name (lowercase letters, digits, and hyphens, up to 64 characters) and a description (up to 1024 characters).",
+    aiInstructions: true,
+    defaultSeverity: "error",
+    run: checkSkillFrontMatter,
+  },
+  {
+    name: "ai-duplicate-instruction",
+    description: "AI instruction files: the same or a nearly identical instruction should not appear twice; repeated instructions waste context and may conflict.",
+    aiInstructions: true,
+    run: checkDuplicateInstructions,
+  },
+  {
+    name: "ai-token-budget",
+    description: "AI instruction files: the approximate token count should stay within the budget, since agents load the file into their context.",
+    aiInstructions: true,
+    options: { maxTokens: { type: "integer", minimum: 1, default: 5000 } },
+    run: checkTokenBudget,
+  },
+  {
+    name: "ai-heading-structure",
+    description: "AI instruction files: long stretches of text should be organized under headings, and headings should not nest deeper than maxDepth.",
+    aiInstructions: true,
+    defaultSeverity: "info",
+    options: {
+      maxDepth: { type: "integer", minimum: 1, default: 4 },
+      maxLinesWithoutHeading: { type: "integer", minimum: 1, default: 40 },
+    },
+    run: checkHeadingStructure,
+  },
 ];
 
 const severities = ["error", "warning", "info", "hint"];
 
 // `rules` maps a rule name to { severity, options }, or to null/undefined when
-// the rule is off.
-function lintMarkdown(text, rules) {
+// the rule is off. `fileOptions` describes the linted file for the rules that
+// depend on it; every field is optional:
+//
+//   { filePath, workspaceRoot, homeDir, fileExists(absolutePath), aiInstructionFiles }
+//
+// Without a filePath, the AI instruction file rules do not run.
+function lintMarkdown(text, rules, fileOptions = {}) {
   const source = String(text ?? "");
   const structure = scanMarkdown(source);
   const suppressions = collectSuppressions(structure);
+  const file = describeLintedFile(fileOptions || {});
   const diagnostics = [];
 
   for (const rule of lintRules) {
     const setting = rules?.[rule.name];
-    if (!setting) {
+    if (!setting || (rule.aiInstructions && !file.isAiInstructionFile)) {
       continue;
     }
     const context = {
@@ -225,6 +282,7 @@ function lintMarkdown(text, rules) {
       structure,
       lines: structure.lines,
       options: setting.options || {},
+      file,
     };
     for (const problem of rule.run(context)) {
       if (suppressions.isSuppressed(rule.name, problem.line)) {

@@ -69,6 +69,12 @@ function createFakeVsCode({ files = {}, settings = {} } = {}) {
     return { dispose() {} };
   };
   const collections = [];
+  const statusItems = [];
+  const tabGroups = {
+    activeTabGroup: { activeTab: undefined },
+    onDidChangeTabs: on("tabs"),
+    onDidChangeTabGroups: on("tabGroups"),
+  };
   const folder = { uri: Uri.file("/work") };
   const fakeFiles = new Map(Object.entries(files));
   const vscode = {
@@ -78,6 +84,7 @@ function createFakeVsCode({ files = {}, settings = {} } = {}) {
     Diagnostic,
     WorkspaceEdit,
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+    StatusBarAlignment: { Left: 1, Right: 2 },
     EndOfLine: { LF: 1, CRLF: 2 },
     TextDocumentSaveReason: { Manual: 1, AfterDelay: 2, FocusOut: 3 },
     TextEdit: { replace: (range, newText) => ({ range, newText }) },
@@ -104,6 +111,26 @@ function createFakeVsCode({ files = {}, settings = {} } = {}) {
       showErrorMessage: vi.fn(),
       setStatusBarMessage: vi.fn(),
       showTextDocument: vi.fn(),
+      tabGroups,
+      createStatusBarItem: (id, alignment, priority) => {
+        const item = {
+          id,
+          alignment,
+          priority,
+          text: "",
+          tooltip: "",
+          visible: false,
+          show() {
+            item.visible = true;
+          },
+          hide() {
+            item.visible = false;
+          },
+          dispose() {},
+        };
+        statusItems.push(item);
+        return item;
+      },
     },
     workspace: {
       textDocuments: [],
@@ -132,11 +159,18 @@ function createFakeVsCode({ files = {}, settings = {} } = {}) {
       onDidChangeWorkspaceFolders: on("folders"),
       onDidChangeConfiguration: on("configuration"),
       onWillSaveTextDocument: on("willSave"),
+      onDidCreateFiles: on("filesCreated"),
+      onDidDeleteFiles: on("filesDeleted"),
+      onDidRenameFiles: on("filesRenamed"),
     },
     handlers,
     files: fakeFiles,
     diagnostics: () => collections[0].map,
     configDiagnostics: () => collections[1].map,
+    statusItem: () => statusItems[0],
+    activate: (uri) => {
+      tabGroups.activeTabGroup.activeTab = uri ? { input: { uri } } : undefined;
+    },
   };
   return vscode;
 }
@@ -151,12 +185,14 @@ function createDocument(vscode, filePath, text, { eol = "\n" } = {}) {
   };
 }
 
-function setup(options) {
+function setup(options = {}) {
   const vscode = createFakeVsCode(options);
   const published = [];
   const quality = createMarkdownQuality(vscode, {
     onDiagnostics: (uriKey, items) => published.push({ uriKey, items }),
     resolveMarkdownUri: (resource) => resource,
+    fileExists: (filePath) => vscode.files.has(filePath),
+    homeDir: "/home/me",
   });
   quality.register({ subscriptions: [] });
   return { vscode, quality, published };
@@ -263,6 +299,128 @@ describe("linting", () => {
     vscode.handlers.close(document);
     expect(vscode.diagnostics().has("file:///work/a.md")).toBe(false);
     expect(quality.getWebviewDiagnostics("file:///work/a.md")).toEqual([]);
+  });
+});
+
+describe("AI instruction files", () => {
+  const instructions = "# Rules\n\nRead @docs/guide.md and @docs/missing.md first.\n";
+
+  it("runs the ai-* rules on instruction files with the file system and workspace folder", async () => {
+    const { vscode } = setup({ files: { "/work/docs/guide.md": "# Guide\n" } });
+    vscode.handlers.open(createDocument(vscode, "/work/sub/CLAUDE.md", instructions));
+    vscode.handlers.open(createDocument(vscode, "/work/notes.md", instructions));
+    await vi.runAllTimersAsync();
+
+    const problems = vscode.diagnostics().get("file:///work/sub/CLAUDE.md");
+    expect(problems.map((problem) => [problem.code, problem.message])).toEqual([
+      ["ai-broken-reference", 'Imported file "@docs/missing.md" does not exist.'],
+    ]);
+    expect(vscode.diagnostics().get("file:///work/notes.md")).toEqual([]);
+  });
+
+  it("uses the instruction file patterns from .richdownrc.json", async () => {
+    const { vscode } = setup({
+      files: {
+        "/work/.richdownrc.json": '{ "lint": { "aiInstructions": { "files": ["notes.md"] } } }',
+      },
+    });
+    vscode.handlers.open(createDocument(vscode, "/work/CLAUDE.md", instructions));
+    vscode.handlers.open(createDocument(vscode, "/work/notes.md", instructions));
+    await vi.runAllTimersAsync();
+
+    expect(vscode.diagnostics().get("file:///work/CLAUDE.md")).toEqual([]);
+    expect(vscode.diagnostics().get("file:///work/notes.md").map((problem) => problem.code)).toEqual([
+      "ai-broken-reference",
+      "ai-broken-reference",
+    ]);
+  });
+
+  it("checks references only for local files", async () => {
+    const { vscode } = setup();
+    const remote = createDocument(vscode, "/work/CLAUDE.md", "Read @docs/missing.md.\n\n###### Deep\n");
+    remote.uri = new vscode.Uri("vscode-remote", "/work/CLAUDE.md");
+    const untitled = createDocument(vscode, "/work/CLAUDE.md", instructions);
+    untitled.uri = new vscode.Uri("untitled", "CLAUDE.md");
+    vscode.handlers.open(remote);
+    vscode.handlers.open(untitled);
+    await vi.runAllTimersAsync();
+    // Rules that only read the text still run on a remote file.
+    expect(vscode.diagnostics().get("vscode-remote:///work/CLAUDE.md").map((problem) => problem.code)).toEqual([
+      "ai-heading-structure",
+    ]);
+    expect(vscode.diagnostics().get("untitled://CLAUDE.md")).toEqual([]);
+  });
+
+  it("re-lints open documents when files are created, deleted, or renamed", async () => {
+    const { vscode } = setup({ files: { "/work/docs/guide.md": "# Guide\n" } });
+    const document = createDocument(vscode, "/work/CLAUDE.md", instructions);
+    vscode.workspace.textDocuments.push(document);
+    vscode.handlers.open(document);
+    await vi.runAllTimersAsync();
+    expect(vscode.diagnostics().get("file:///work/CLAUDE.md")).toHaveLength(1);
+
+    vscode.files.set("/work/docs/missing.md", "");
+    vscode.handlers.filesCreated({});
+    await vi.runAllTimersAsync();
+    expect(vscode.diagnostics().get("file:///work/CLAUDE.md")).toEqual([]);
+
+    vscode.files.delete("/work/docs/guide.md");
+    vscode.handlers.filesDeleted({});
+    await vi.runAllTimersAsync();
+    expect(vscode.diagnostics().get("file:///work/CLAUDE.md")).toHaveLength(1);
+
+    vscode.files.set("/work/docs/guide.md", "");
+    vscode.handlers.filesRenamed({});
+    await vi.runAllTimersAsync();
+    expect(vscode.diagnostics().get("file:///work/CLAUDE.md")).toEqual([]);
+  });
+});
+
+describe("token count in the status bar", () => {
+  it("shows the approximate token count of the active Markdown document", async () => {
+    const { vscode } = setup();
+    const document = createDocument(vscode, "/work/a.md", "abcd efgh\n日本語\n");
+    vscode.workspace.textDocuments.push(document);
+    expect(vscode.statusItem().visible).toBe(false);
+
+    vscode.activate(document.uri);
+    vscode.handlers.tabs({});
+    await vi.runAllTimersAsync();
+    const item = vscode.statusItem();
+    expect(item.visible).toBe(true);
+    // 11 ASCII characters / 4 + 3 wide characters, rounded up.
+    expect(item.text).toBe("~6 tokens");
+    expect(item.tooltip).toContain("Approximate tokens: ~6 tokens (estimated");
+    expect(item.tooltip).toContain("Characters: 12");
+    expect(item.tooltip).toContain("Lines: 2");
+  });
+
+  it("updates on edits to the active document and hides for other editors", async () => {
+    const { vscode } = setup();
+    let text = "abcd";
+    const document = { ...createDocument(vscode, "/work/a.md", ""), getText: () => text };
+    const other = createDocument(vscode, "/work/b.md", "other");
+    vscode.workspace.textDocuments.push(document, other);
+    vscode.activate(document.uri);
+    vscode.handlers.tabGroups({});
+    await vi.runAllTimersAsync();
+    expect(vscode.statusItem().text).toBe("~1 token");
+
+    text = "a".repeat(400);
+    vscode.handlers.change({ document });
+    vscode.handlers.change({ document: other });
+    await vi.runAllTimersAsync();
+    expect(vscode.statusItem().text).toBe("~100 tokens");
+
+    vscode.activate(vscode.Uri.file("/work/image.png"));
+    vscode.handlers.tabs({});
+    await vi.runAllTimersAsync();
+    expect(vscode.statusItem().visible).toBe(false);
+
+    vscode.activate(undefined);
+    vscode.handlers.close(document);
+    await vi.runAllTimersAsync();
+    expect(vscode.statusItem().visible).toBe(false);
   });
 });
 
