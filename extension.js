@@ -49,6 +49,24 @@ const markdownDiffEditorAssociationPatterns = ['*.md', '*.markdown'];
 const richThemeValues = ['default', 'midnight', 'graphite', 'forest', 'ivory', 'paper', 'solar'];
 const mermaidPreviewSizeValues = ['source', 'readable', 'large'];
 const previewWidthValues = ['default', 'wide'];
+// Rich editor settings added after the first ones, by the message the editor's
+// settings menu sends: the `richdown.*` setting it saves and the values it
+// accepts. getRichEditorSettings() reads the same keys.
+const richEditorSettingMessages = {
+  setMathPreview: { editorKey: 'mathPreview', configKey: 'mathPreview', defaultValue: true, accepts: isBoolean },
+  setShowWhitespace: { editorKey: 'showWhitespace', configKey: 'showWhitespace', defaultValue: false, accepts: isBoolean },
+  setAiReviewMarks: { editorKey: 'aiReviewMarks', configKey: 'aiReview.enabled', defaultValue: true, accepts: isBoolean },
+  setAttachmentLinkFormat: {
+    editorKey: 'attachmentLinkFormat',
+    configKey: 'attachments.linkFormat',
+    defaultValue: 'markdown',
+    accepts: value => value === 'markdown' || value === 'wikilink'
+  }
+};
+
+function isBoolean(value) {
+  return typeof value === 'boolean';
+}
 
 // Richdown editors by document uri, so the host can reach a webview that is
 // already open when another editor or a link targets its document.
@@ -1795,7 +1813,10 @@ class RichdownEditorProvider {
         event.affectsConfiguration('richdown.mermaidColorized') ||
         event.affectsConfiguration('richdown.mermaidPreviewSize') ||
         event.affectsConfiguration('richdown.gherkinPreview') ||
-        event.affectsConfiguration('richdown.previewWidth')
+        event.affectsConfiguration('richdown.previewWidth') ||
+        Object.values(richEditorSettingMessages).some(setting =>
+          event.affectsConfiguration(`richdown.${setting.configKey}`)
+        )
       ) {
         updateSettings();
       }
@@ -2014,6 +2035,19 @@ class RichdownEditorProvider {
         await vscode.workspace
           .getConfiguration('richdown')
           .update('previewWidth', event.value, vscode.ConfigurationTarget.Global);
+        return;
+      }
+
+      const setting = Object.prototype.hasOwnProperty.call(richEditorSettingMessages, event.type)
+        ? richEditorSettingMessages[event.type]
+        : undefined;
+      if (setting) {
+        if (!setting.accepts(event.value)) {
+          return;
+        }
+        await vscode.workspace
+          .getConfiguration('richdown')
+          .update(setting.configKey, event.value, vscode.ConfigurationTarget.Global);
       }
     });
   }
@@ -2034,7 +2068,13 @@ function getRichEditorSettings() {
     mermaidColorized: config.get('mermaidColorized', true),
     mermaidPreviewSize: config.get('mermaidPreviewSize', 'readable'),
     gherkinPreview: config.get('gherkinPreview', true),
-    previewWidth: config.get('previewWidth', 'default')
+    previewWidth: config.get('previewWidth', 'default'),
+    ...Object.fromEntries(
+      Object.values(richEditorSettingMessages).map(setting => [
+        setting.editorKey,
+        config.get(setting.configKey, setting.defaultValue)
+      ])
+    )
   };
 }
 

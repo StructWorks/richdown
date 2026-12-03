@@ -10,6 +10,14 @@ import {
   normalizePreviewWidth,
 } from "../../domain/settingsModel.js";
 
+// On/off settings that only need a redraw: the setting, its menu label and
+// the message that tells the host to save it.
+const BOOLEAN_TOGGLES = {
+  mathPreview: { label: "Math", message: "setMathPreview" },
+  showWhitespace: { label: "Show whitespace", message: "setShowWhitespace" },
+  aiReviewMarks: { label: "AI review marks", message: "setAiReviewMarks" },
+};
+
 export function createSettingsMenuController({
   getSettings,
   postMessage,
@@ -90,6 +98,16 @@ export function createSettingsMenuController({
     lastActionTime = now;
 
     const settings = getSettings();
+
+    const toggle = BOOLEAN_TOGGLES[item.dataset.toggleSetting];
+    if (toggle) {
+      const key = item.dataset.toggleSetting;
+      settings[key] = !settings[key];
+      update();
+      refreshDecorations();
+      postMessage({ type: toggle.message, value: settings[key] });
+      return;
+    }
 
     if (item.dataset.theme !== undefined) {
       const theme = item.dataset.theme;
@@ -201,6 +219,12 @@ export function createSettingsMenuController({
         <div class="cm-settings-menu-title">Preview</div>
         <button type="button" class="cm-settings-menu-item" data-toggle-table-preview="true"><span>Rich tables</span><span>${settings.richTablePreview ? "On" : "Off"}</span></button>
         <button type="button" class="cm-settings-menu-item" data-toggle-gherkin-preview="true"><span>Gherkin boards</span><span>${settings.gherkinPreview ? "On" : "Off"}</span></button>
+        ${renderToggle("mathPreview", settings)}
+      </div>
+      <div class="cm-settings-section">
+        <div class="cm-settings-menu-title">Writing</div>
+        ${renderToggle("showWhitespace", settings)}
+        ${renderToggle("aiReviewMarks", settings)}
       </div>
       <div class="cm-settings-section">
         <div class="cm-settings-menu-title">Mermaid</div>
@@ -221,7 +245,14 @@ export function createSettingsMenuController({
   return { render, update };
 }
 
+function renderToggle(key, settings) {
+  return `<button type="button" class="cm-settings-menu-item" data-toggle-setting="${key}"><span>${BOOLEAN_TOGGLES[key].label}</span><span>${settings[key] ? "On" : "Off"}</span></button>`;
+}
+
 function getActionKey(item) {
+  if (item.dataset.toggleSetting !== undefined) {
+    return `toggle:${item.dataset.toggleSetting}`;
+  }
   if (item.dataset.theme !== undefined) return `theme:${item.dataset.theme}`;
   if (item.dataset.toggleTablePreview !== undefined) return "table-preview";
   if (item.dataset.previewWidth !== undefined) {

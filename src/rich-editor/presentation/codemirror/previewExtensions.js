@@ -32,6 +32,7 @@ import { getFocusSelection, transactionChangesFocus } from "./pointerSelectionFo
 import { createSyntaxPreviewDecorations } from "./syntaxPreviewDecorations.js";
 import { createTablePreviewWidgetClass } from "../table/tablePreview.js";
 import { isOnEdgeVisualLine } from "./tableKeymap.js";
+import { createWhitespaceMarkers } from "./whitespaceMarkers.js";
 
 export function createPreviewExtensions({
   appendInlineMarkdown,
@@ -127,6 +128,14 @@ export function createPreviewExtensions({
     wikilinkClassName,
   });
   
+  const isRefreshTransaction = (transaction) =>
+    transaction.effects.some((effect) => effect.is(refreshPreviewDecorations));
+
+  const whitespaceMarkers = createWhitespaceMarkers({
+    isEnabled: () => getSettings().showWhitespace === true,
+    isRefresh: isRefreshTransaction,
+  });
+
   const setActiveDetailsEdit = StateEffect.define({
     map(value, changes) {
       if (!value) {
@@ -1256,6 +1265,7 @@ export function createPreviewExtensions({
       codeBlockCopyButtons,
       inlineDecorations,
       taskCheckboxes,
+      whitespaceMarkers,
     ],
     blockPreviewEntryKeymap,
     refresh,

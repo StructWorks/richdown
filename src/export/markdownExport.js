@@ -25,6 +25,10 @@ function createHtmlExport({
     richTablePreview: true,
     mermaidPreview: true,
     gherkinPreview: true,
+    mathPreview: true,
+    // Writing aids stay in the editor.
+    showWhitespace: false,
+    aiReviewMarks: false,
   };
 
   return `<!doctype html>

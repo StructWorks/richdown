@@ -273,6 +273,67 @@
           ],
           "description": "Controls the content width used inside the Rich Editor."
         },
+        "richdown.mathPreview": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Render math written the way GitHub does (`$...$`, `` $`...`$ ``, `$$...$$` and ` ```math ` blocks) with KaTeX in the Rich Editor and Richdown Diff. KaTeX is only loaded for documents that contain math."
+        },
+        "richdown.showWhitespace": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show full-width spaces, tabs and spaces at the end of a line in the Rich Editor. Two spaces at the end of a line, which Markdown turns into a line break, get their own mark."
+        },
+        "richdown.attachments.location": {
+          "type": "string",
+          "default": "subfolder",
+          "enum": [
+            "documentFolder",
+            "subfolder",
+            "workspaceFolder"
+          ],
+          "enumDescriptions": [
+            "Save next to the document.",
+            "Save in a folder under the document's folder (`richdown.attachments.subfolder`).",
+            "Save in one folder of the workspace (`richdown.attachments.workspaceFolder`)."
+          ],
+          "markdownDescription": "Where an image pasted or dropped into the Rich Editor is saved."
+        },
+        "richdown.attachments.subfolder": {
+          "type": "string",
+          "default": "assets",
+          "markdownDescription": "Folder under the document's folder for pasted and dropped images, when `#richdown.attachments.location#` is `subfolder`."
+        },
+        "richdown.attachments.workspaceFolder": {
+          "type": "string",
+          "default": "attachments",
+          "markdownDescription": "Folder, relative to the workspace folder, for pasted and dropped images, when `#richdown.attachments.location#` is `workspaceFolder`."
+        },
+        "richdown.attachments.linkFormat": {
+          "type": "string",
+          "default": "markdown",
+          "enum": [
+            "markdown",
+            "wikilink"
+          ],
+          "enumDescriptions": [
+            "A Markdown image with a relative path: `![](assets/image.png)`.",
+            "An Obsidian embed: `![[image.png]]`."
+          ],
+          "markdownDescription": "How the Rich Editor links a pasted or dropped image."
+        },
+        "richdown.aiReview.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Mark lines written by AI agents that nobody has reviewed yet in the Rich Editor's margin. A line counts as written by an agent when the commit that last changed it has a trailer such as `Co-Authored-By: Claude`, or when an agent changed it in this window and it is not committed yet. Reviewed lines are recorded in `.richdown/reviews/`."
+        },
+        "richdown.aiReview.trailers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "More names to recognize in `Co-Authored-By` (or `Generated-By`, `Assisted-By`) commit trailers as AI agents, besides the built-in ones (Claude, Copilot, Codex, Cursor, Gemini, Aider, Devin, Jules, Amp, Windsurf, Cline, Qwen, OpenHands, ChatGPT, OpenAI)."
+        },
         "richdown.lint.enabled": {
           "type": "boolean",
           "default": true,

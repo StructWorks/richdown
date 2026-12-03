@@ -67,6 +67,7 @@ import {
   applyTheme,
 } from "./rich-editor/presentation/settings/themeController.js";
 import { createEditorThemeExtension } from "./rich-editor/presentation/styles/editorTheme.js";
+import { createFeatureThemeExtension } from "./rich-editor/presentation/styles/featureTheme.js";
 import { injectStyles } from "./rich-editor/presentation/styles/globalStyles.js";
 import { closeTableContextMenu } from "./rich-editor/presentation/table/tablePreview.js";
 
@@ -343,6 +344,7 @@ queueMicrotask(() => {
             });
           }),
           createEditorThemeExtension(),
+          createFeatureThemeExtension(),
         ],
       }),
     });

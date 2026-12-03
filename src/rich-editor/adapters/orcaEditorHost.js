@@ -18,6 +18,7 @@
 //   files, wikilinks, path completions) are answered empty so the editor shows
 //   them the way it does without a host.
 import {
+  attachmentLinkFormats,
   mermaidPreviewSizes,
   normalizeRichEditorSettings,
   previewWidths,
@@ -49,6 +50,13 @@ const SETTING_MESSAGES = {
   setPreviewWidth: {
     key: "previewWidth",
     accepts: (value) => previewWidths.includes(value),
+  },
+  setMathPreview: { key: "mathPreview", accepts: isBoolean },
+  setShowWhitespace: { key: "showWhitespace", accepts: isBoolean },
+  setAiReviewMarks: { key: "aiReviewMarks", accepts: isBoolean },
+  setAttachmentLinkFormat: {
+    key: "attachmentLinkFormat",
+    accepts: (value) => attachmentLinkFormats.includes(value),
   },
 };
 

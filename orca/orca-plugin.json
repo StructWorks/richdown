@@ -126,6 +126,73 @@
         "default": true
       },
       {
+        "key": "mathPreview",
+        "title": "Math",
+        "description": "Render math written the way GitHub does ($...$, $$...$$ and ```math blocks) with KaTeX. KaTeX is only loaded for documents that contain math.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "showWhitespace",
+        "title": "Show whitespace",
+        "description": "Show full-width spaces, tabs and spaces at the end of a line. Two spaces at the end of a line (a Markdown line break) get their own mark.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "attachmentLocation",
+        "title": "Pasted image folder",
+        "description": "Where an image pasted or dropped into the editor is saved.",
+        "type": "string",
+        "default": "subfolder",
+        "enum": [
+          "documentFolder",
+          "subfolder",
+          "workspaceFolder"
+        ],
+        "enumLabels": [
+          "Next to the document",
+          "A folder under the document's folder",
+          "One folder of the workspace"
+        ]
+      },
+      {
+        "key": "attachmentSubfolder",
+        "title": "Image subfolder",
+        "description": "Folder under the document's folder for pasted images, when they are saved in a folder under the document's folder.",
+        "type": "string",
+        "default": "assets"
+      },
+      {
+        "key": "attachmentWorkspaceFolder",
+        "title": "Workspace image folder",
+        "description": "Folder, relative to the workspace, for pasted images, when they are saved in one folder of the workspace.",
+        "type": "string",
+        "default": "attachments"
+      },
+      {
+        "key": "attachmentLinkFormat",
+        "title": "Pasted image link",
+        "description": "How a pasted or dropped image is linked.",
+        "type": "string",
+        "default": "markdown",
+        "enum": [
+          "markdown",
+          "wikilink"
+        ],
+        "enumLabels": [
+          "Markdown: ![](assets/image.png)",
+          "Obsidian embed: ![[image.png]]"
+        ]
+      },
+      {
+        "key": "aiReviewMarks",
+        "title": "AI review marks",
+        "description": "Mark lines written by AI agents (commits with a Co-Authored-By trailer such as Claude, Copilot or Codex, and agent writes merged into the open file) that nobody has reviewed yet.",
+        "type": "boolean",
+        "default": true
+      },
+      {
         "key": "remoteImages",
         "title": "Remote images",
         "description": "Download images with http or https addresses so the editor can show them. Addresses on your machine or private network are never loaded.",

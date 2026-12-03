@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  attachmentLinkFormats,
   hasPreviewSettingChanged,
+  normalizeAttachmentLinkFormat,
   mermaidPreviewSizes,
   normalizeMermaidPreviewSize,
   normalizePreviewWidth,
@@ -17,6 +19,10 @@ const defaults = {
   mermaidPreviewSize: "readable",
   gherkinPreview: true,
   previewWidth: "default",
+  mathPreview: true,
+  showWhitespace: false,
+  attachmentLinkFormat: "markdown",
+  aiReviewMarks: true,
 };
 
 describe("normalizeRichEditorSettings", () => {
@@ -36,6 +42,10 @@ describe("normalizeRichEditorSettings", () => {
       mermaidPreviewSize: "large",
       gherkinPreview: false,
       previewWidth: "wide",
+      mathPreview: false,
+      showWhitespace: true,
+      attachmentLinkFormat: "wikilink",
+      aiReviewMarks: false,
     };
     expect(normalizeRichEditorSettings(explicit)).toEqual(explicit);
   });
@@ -47,8 +57,15 @@ describe("normalizeRichEditorSettings", () => {
         mermaidPreview: null,
         mermaidColorized: undefined,
         gherkinPreview: "false",
+        mathPreview: "false",
+        aiReviewMarks: 0,
       }),
     ).toEqual(defaults);
+  });
+
+  it("only turns whitespace marks on for a strict true", () => {
+    expect(normalizeRichEditorSettings({ showWhitespace: "true" }).showWhitespace).toBe(false);
+    expect(normalizeRichEditorSettings({ showWhitespace: true }).showWhitespace).toBe(true);
   });
 
   it("falls back to following the VS Code theme for an empty theme name", () => {
@@ -62,7 +79,15 @@ describe("enum settings", () => {
   it("matches the contributed enums in package.json", () => {
     expect(mermaidPreviewSizes).toEqual(["source", "readable", "large"]);
     expect(previewWidths).toEqual(["default", "wide"]);
+    expect(attachmentLinkFormats).toEqual(["markdown", "wikilink"]);
   });
+
+  it.each([["wikilink", "wikilink"], ["markdown", "markdown"], ["html", "markdown"], [undefined, "markdown"]])(
+    "normalizes the attachment link format %j",
+    (value, expected) => {
+      expect(normalizeAttachmentLinkFormat(value)).toBe(expected);
+    },
+  );
 
   it.each(mermaidPreviewSizes)("keeps the valid mermaid size %s", (size) => {
     expect(normalizeMermaidPreviewSize(size)).toBe(size);
@@ -100,6 +125,9 @@ describe("hasPreviewSettingChanged", () => {
     ["mermaidColorized", false],
     ["mermaidPreviewSize", "large"],
     ["gherkinPreview", false],
+    ["mathPreview", false],
+    ["showWhitespace", true],
+    ["aiReviewMarks", false],
   ])("rebuilds previews when %s changes", (key, value) => {
     expect(
       hasPreviewSettingChanged(
@@ -114,6 +142,7 @@ describe("hasPreviewSettingChanged", () => {
   it.each([
     ["richTheme", "forest"],
     ["previewWidth", "wide"],
+    ["attachmentLinkFormat", "wikilink"],
   ])("does not rebuild previews when %s changes", (key, value) => {
     expect(
       hasPreviewSettingChanged(
