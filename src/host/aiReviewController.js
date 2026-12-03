@@ -15,11 +15,11 @@
 // trailers decide. Typing in the file while the edits are pending counts as
 // Copilot's too, since VS Code does not tell the two apart.
 const path = require("path");
-const fs = require("fs");
 const { isChatEditingOriginalUri } = require("./chatEditing");
 const { normalizeToLf } = require("./lineEndings");
 const { createAgentLineMemory, hashLine, isBlankLine } = require("./aiReview");
 const { createAiReviewSource } = require("./aiReviewSource");
+const { readFileInsideRoot, writeFileInsideRoot } = require("./safeFiles");
 
 const CHAT_EDITING_AGENT = "Copilot";
 const defaultEditDelayMs = 600;
@@ -32,11 +32,8 @@ function createAiReviewController(
     editDelayMs = defaultEditDelayMs,
     source = createAiReviewSource({
       runGit,
-      readTextFile: (filePath) => fs.promises.readFile(filePath, "utf8"),
-      writeTextFile: async (filePath, text) => {
-        await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
-        await fs.promises.writeFile(filePath, text, "utf8");
-      },
+      readTextFile: (filePath, root) => readFileInsideRoot(root, filePath),
+      writeTextFile: (filePath, text, root) => writeFileInsideRoot(root, filePath, text),
     }),
   },
 ) {
@@ -52,7 +49,9 @@ function createAiReviewController(
     const config = vscode.workspace.getConfiguration("richdown");
     const trailers = config.get("aiReview.trailers", []);
     return {
-      enabled: config.get("aiReview.enabled", true) !== false,
+      // Git runs commands a repository configures (core.fsmonitor and the
+      // like), so nothing runs in a workspace the user has not trusted.
+      enabled: config.get("aiReview.enabled", true) !== false && vscode.workspace.isTrusted !== false,
       trailers: Array.isArray(trailers) ? trailers : [],
     };
   }
@@ -312,6 +311,9 @@ function createAiReviewController(
           refreshAll();
         }
       }),
+      ...(vscode.workspace.onDidGrantWorkspaceTrust
+        ? [vscode.workspace.onDidGrantWorkspaceTrust(() => refreshAll())]
+        : []),
       vscode.workspace.onDidOpenTextDocument(handleChatEditingChange),
       vscode.workspace.onDidChangeTextDocument((event) => handleChatEditingChange(event.document)),
       vscode.workspace.onDidCloseTextDocument((document) => {

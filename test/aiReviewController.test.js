@@ -258,6 +258,12 @@ describe.skipIf(!isGitAvailable())("AI review marks in VS Code", () => {
     await vi.waitFor(() => expect(lastMarks(postMessage)).toHaveLength(2));
   });
 
+  it("runs no Git in a workspace that is not trusted", async () => {
+    fake.vscode.workspace.isTrusted = false;
+    const { postMessage } = openGuide();
+    await vi.waitFor(() => expect(lastMarks(postMessage)).toEqual([]));
+  });
+
   it("reads extra agent names from the settings and refreshes when HEAD moves", async () => {
     const filePath = path.join(repo, "docs/guide.md");
     fs.appendFileSync(filePath, "kiro line\n");

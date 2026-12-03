@@ -72,7 +72,9 @@ describe.skipIf(!gitAvailable)("AI review source", () => {
     const calls = [];
     const source = createSource({
       runGit: (cwd, args, options) => {
-        calls.push(args[0]);
+        // Every call turns off the repository's file system monitor first.
+        expect(args.slice(0, 2)).toEqual(["-c", "core.fsmonitor=false"]);
+        calls.push(args[2]);
         return runGit(cwd, args, options);
       },
     });
@@ -212,5 +214,40 @@ describe.skipIf(!gitAvailable)("AI review source", () => {
       relativePath: "guide.md",
       repository: { root: repo, relativePath: "docs/guide.md" },
     });
+  });
+});
+
+describe("writeFileInsideRoot", () => {
+  const { readFileInsideRoot, writeFileInsideRoot } = require("../src/host/safeFiles.js");
+  let root;
+  let outside;
+  beforeEach(() => {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "richdown-safe-")));
+    outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "richdown-outside-")));
+  });
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  });
+
+  it("creates the folders and writes inside the root", async () => {
+    const file = path.join(root, ".richdown", "reviews", "a.md.json");
+    await writeFileInsideRoot(root, file, "{}");
+    expect(await readFileInsideRoot(root, file)).toBe("{}");
+  });
+
+  it("refuses symbolic links on the way or as the file", async () => {
+    fs.symlinkSync(outside, path.join(root, ".richdown"));
+    await expect(
+      writeFileInsideRoot(root, path.join(root, ".richdown", "reviews", "a.json"), "x"),
+    ).rejects.toThrow(/not a folder/);
+    fs.rmSync(path.join(root, ".richdown"));
+    fs.mkdirSync(path.join(root, ".richdown"));
+    fs.symlinkSync(path.join(outside, "target.json"), path.join(root, ".richdown", "b.json"));
+    await expect(writeFileInsideRoot(root, path.join(root, ".richdown", "b.json"), "x")).rejects.toThrow(
+      /symbolic link/,
+    );
+    await expect(readFileInsideRoot(root, path.join(root, ".richdown", "b.json"))).rejects.toThrow(/symbolic link/);
+    expect(fs.existsSync(path.join(outside, "target.json"))).toBe(false);
   });
 });

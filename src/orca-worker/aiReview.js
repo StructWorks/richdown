@@ -17,10 +17,10 @@
 // inside a workspace; otherwise it goes to the workspace folder holding the
 // document, with the path relative to that folder.
 import { execFile } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createAgentLineMemory } from "../host/aiReview.js";
 import { createAiReviewSource } from "../host/aiReviewSource.js";
+import { readFileInsideRoot, writeFileInsideRoot } from "../host/safeFiles.js";
 import { isInsideFolder, isMarkdownPath } from "./workspaceFiles.js";
 
 const MAX_AGENT_LINES = 5000;
@@ -59,11 +59,8 @@ export function createWorkerAiReview({
 }) {
   const source = createAiReviewSource({
     runGit,
-    readTextFile: (filePath) => readFile(filePath, "utf8"),
-    writeTextFile: async (filePath, text) => {
-      await mkdir(path.dirname(filePath), { recursive: true });
-      await writeFile(filePath, text, "utf8");
-    },
+    readTextFile: (filePath, root) => readFileInsideRoot(root, filePath),
+    writeTextFile: (filePath, text, root) => writeFileInsideRoot(root, filePath, text),
     now,
   });
 

@@ -4,8 +4,9 @@
 // way to run Git and to read and write files:
 //
 //   runGit(cwd, args, { input }) -> Promise<stdout>
-//   readTextFile(absolutePath)   -> Promise<string> (rejects when missing)
-//   writeTextFile(absolutePath, text) -> Promise (creates the folders)
+//   readTextFile(absolutePath, root)   -> Promise<string> (rejects when missing)
+//   writeTextFile(absolutePath, text, root) -> Promise (creates the folders;
+//                                 host/safeFiles.js keeps it inside `root`)
 //
 // For a document it finds the repository (`git rev-parse`), blames the text
 // the editor holds (`git blame --contents -`, so unsaved edits line up), reads
@@ -59,7 +60,7 @@ function createAiReviewSource({
     const directory = path.dirname(filePath);
     let repository = null;
     try {
-      const output = await runGit(directory, ["rev-parse", "--show-toplevel", "--show-prefix"]);
+      const output = await git(directory, ["rev-parse", "--show-toplevel", "--show-prefix"]);
       const [, prefix = ""] = output.split("\n");
       // The root is derived from the document's own path rather than taken
       // from --show-toplevel, which resolves symlinks (/var -> /private/var
@@ -106,11 +107,17 @@ function createAiReviewSource({
     }
     let text = "";
     try {
-      text = await readTextFile(filePath);
+      text = await readTextFile(filePath, location.root);
     } catch (error) {
       // No reviews yet.
     }
     return parseReviewFile(text, location.relativePath);
+  }
+
+  // Git runs commands a repository configures; the file system monitor is
+  // one Git would start for these reads, so it is turned off.
+  function git(cwd, args, options) {
+    return runGit(cwd, ["-c", "core.fsmonitor=false", ...args], options);
   }
 
   async function blame(location, text) {
@@ -119,9 +126,9 @@ function createAiReviewSource({
       return null;
     }
     try {
-      const output = await runGit(
+      const output = await git(
         repository.root,
-        ["blame", "--line-porcelain", "--contents", "-", "--", repository.relativePath],
+        ["blame", "--line-porcelain", "--no-textconv", "--contents", "-", "--", repository.relativePath],
         { input: text },
       );
       return parseBlamePorcelain(output);
@@ -138,7 +145,7 @@ function createAiReviewSource({
     );
     if (missing.length > 0) {
       try {
-        const output = await runGit(root, [
+        const output = await git(root, [
           "log",
           "--no-walk=unsorted",
           `--format=${COMMIT_LOG_FORMAT}`,
@@ -210,7 +217,7 @@ function createAiReviewSource({
     }
     let previousText = "";
     try {
-      previousText = await readTextFile(reviewFile);
+      previousText = await readTextFile(reviewFile, location.root);
     } catch (error) {
       // The first review of this document.
     }
@@ -224,7 +231,7 @@ function createAiReviewSource({
     );
     const nextText = serializeReviewFile(nextReview);
     if (nextText !== previousText) {
-      await writeTextFile(reviewFile, nextText);
+      await writeTextFile(reviewFile, nextText, location.root);
     }
     return { hashes, written: true, reviewFile };
   }
