@@ -197,15 +197,16 @@
     }
   }
   function getDefaultValue(schema) {
-    if (schema.default !== void 0) {
+    if (Object.prototype.hasOwnProperty.call(schema, "default") && schema.default !== void 0) {
       return schema.default;
     }
     var type = Array.isArray(schema.type) ? schema.type[0] : schema.type;
     return getImplicitDefault(type);
   }
   function applySetting(target, prop, options, schema) {
-    var optionValue = options[prop];
-    target[prop] = optionValue !== void 0 ? schema.processor ? schema.processor(optionValue) : optionValue : getDefaultValue(schema);
+    var optionValue = Object.prototype.hasOwnProperty.call(options, prop) ? options[prop] : void 0;
+    var processor = Object.prototype.hasOwnProperty.call(schema, "processor") ? schema.processor : void 0;
+    target[prop] = optionValue !== void 0 ? processor ? processor(optionValue) : optionValue : getDefaultValue(schema);
   }
   var Settings = class {
     constructor(options) {
@@ -232,54 +233,6 @@
         if (schema) {
           applySetting(this, prop, options, schema);
         }
-      }
-    }
-    /**
-     * Report nonstrict (non-LaTeX-compatible) input.
-     * Can safely not be called if `this.strict` is false in JavaScript.
-     */
-    reportNonstrict(errorCode, errorMsg, token) {
-      var strict = this.strict;
-      if (typeof strict === "function") {
-        strict = strict(errorCode, errorMsg, token);
-      }
-      if (!strict || strict === "ignore") {
-        return;
-      } else if (strict === true || strict === "error") {
-        throw new ParseError("LaTeX-incompatible input and strict mode is set to 'error': " + (errorMsg + " [" + errorCode + "]"), token);
-      } else if (strict === "warn") {
-        typeof console !== "undefined" && console.warn("LaTeX-incompatible input and strict mode is set to 'warn': " + (errorMsg + " [" + errorCode + "]"));
-      } else {
-        typeof console !== "undefined" && console.warn("LaTeX-incompatible input and strict mode is set to " + ("unrecognized '" + strict + "': " + errorMsg + " [" + errorCode + "]"));
-      }
-    }
-    /**
-     * Check whether to apply strict (LaTeX-adhering) behavior for unusual
-     * input (like `\\`).  Unlike `nonstrict`, will not throw an error;
-     * instead, "error" translates to a return value of `true`, while "ignore"
-     * translates to a return value of `false`.  May still print a warning:
-     * "warn" prints a warning and returns `false`.
-     * This is for the second category of `errorCode`s listed in the README.
-     */
-    useStrictBehavior(errorCode, errorMsg, token) {
-      var strict = this.strict;
-      if (typeof strict === "function") {
-        try {
-          strict = strict(errorCode, errorMsg, token);
-        } catch (error) {
-          strict = "error";
-        }
-      }
-      if (!strict || strict === "ignore") {
-        return false;
-      } else if (strict === true || strict === "error") {
-        return true;
-      } else if (strict === "warn") {
-        typeof console !== "undefined" && console.warn("LaTeX-incompatible input and strict mode is set to 'warn': " + (errorMsg + " [" + errorCode + "]"));
-        return false;
-      } else {
-        typeof console !== "undefined" && console.warn("LaTeX-incompatible input and strict mode is set to " + ("unrecognized '" + strict + "': " + errorMsg + " [" + errorCode + "]"));
-        return false;
       }
     }
     /**
@@ -617,7 +570,7 @@
   var tallDelim = function tallDelim2(label, midHeight) {
     switch (label) {
       case "lbrack":
-        return "M403 1759 V84 H666 V0 H319 V1759 v" + midHeight + " v1759 h347 v-84\nH403z M403 1759 V0 H319 V1759 v" + midHeight + " v1759 h84z";
+        return "M403 1759 V84 H666 V0 H319 V1759 v" + midHeight + " v1759 v84 h347 v-84\nH403z M403 1759 V0 H319 V1759 v" + midHeight + " v1759 v84 h84z";
       case "rbrack":
         return "M347 1759 V0 H0 V84 H263 V1759 v" + midHeight + " v1759 H0 v84 H347z\nM347 1759 V0 H263 V1759 v" + midHeight + " v1759 h84z";
       case "vert":
@@ -3384,10 +3337,8 @@
       var metrics = fontMetricsBySizeIndex[sizeIndex] = {
         cssEmPerMu: sigmasAndXis.quad[sizeIndex] / 18
       };
-      for (var key in sigmasAndXis) {
-        if (sigmasAndXis.hasOwnProperty(key)) {
-          metrics[key] = sigmasAndXis[key][sizeIndex];
-        }
+      for (var key of Object.keys(sigmasAndXis)) {
+        metrics[key] = sigmasAndXis[key][sizeIndex];
       }
     }
     return fontMetricsBySizeIndex[sizeIndex];
@@ -4262,6 +4213,43 @@
       throw new ParseError("Unsupported character: " + wideChar2);
     }
   };
+  function handleStrict(params) {
+    var strict = params.strict, errorCode = params.errorCode, errorMsg = params.errorMsg, token = params.token, report = params.report;
+    var behavior = strict;
+    if (typeof strict === "function") {
+      if (report) {
+        behavior = strict(errorCode, errorMsg, token);
+      } else {
+        try {
+          behavior = strict(errorCode, errorMsg, token);
+        } catch (error) {
+          behavior = "error";
+        }
+      }
+    }
+    switch (behavior) {
+      case true:
+      case "error":
+        if (report) {
+          throw new ParseError("LaTeX-incompatible input and strict mode is set to 'error': " + (errorMsg + " [" + errorCode + "]"), token);
+        } else {
+          return true;
+        }
+      case false:
+      case "ignore":
+        if (!report) {
+          return false;
+        }
+        break;
+      case "warn":
+      default:
+        typeof console !== "undefined" && console.warn("LaTeX-incompatible input and strict mode is set to 'warn': " + (errorMsg + " [" + errorCode + "]"));
+        if (!report) {
+          return false;
+        }
+        break;
+    }
+  }
   var lookupSymbol = function lookupSymbol2(value, fontName, mode) {
     if (symbols[mode][value]) {
       var replacement = symbols[mode][value].replace;
@@ -4286,18 +4274,21 @@
       }
       symbolNode = new SymbolNode(value, metrics.height, metrics.depth, italic2, metrics.skew, metrics.width, classes);
     } else {
-      typeof console !== "undefined" && console.warn("No character metrics " + ("for '" + value + "' in style '" + fontName + "' and mode '" + mode + "'"));
+      handleStrict({
+        strict: options.strict,
+        errorCode: "symbolNotInFont",
+        errorMsg: "No character metrics for '" + value + "' in style '" + fontName + "' and mode '" + mode + "'",
+        report: true
+      });
       symbolNode = new SymbolNode(value, 0, 0, 0, 0, 0, classes);
     }
-    if (options) {
-      symbolNode.maxFontSize = options.sizeMultiplier;
-      if (options.style.isTight()) {
-        symbolNode.classes.push("mtight");
-      }
-      var color = options.getColor();
-      if (color) {
-        symbolNode.style.color = color;
-      }
+    symbolNode.maxFontSize = options.sizeMultiplier;
+    if (options.style.isTight()) {
+      symbolNode.classes.push("mtight");
+    }
+    var color = options.getColor();
+    if (color) {
+      symbolNode.style.color = color;
     }
     return symbolNode;
   };
@@ -4326,16 +4317,12 @@
       };
     }
   };
-  var makeOrd = function makeOrd2(group, options, type) {
+  var makeOrd = function makeOrd2(group, options) {
+    var type = group.type === "mathord" ? "mathord" : "textord";
     var mode = group.mode;
     var text2 = group.text;
     var classes = ["mord"];
-    var {
-      font,
-      fontFamily,
-      fontWeight,
-      fontShape
-    } = options;
+    var font = options.font, fontFamily = options.fontFamily, fontWeight = options.fontWeight, fontShape = options.fontShape;
     var useFont = mode === "math" || mode === "text" && !!font;
     var fontOrFamily = useFont ? font : fontFamily;
     var wideFontName = "";
@@ -4363,7 +4350,7 @@
       }
       if (lookupSymbol(text2, fontName, mode).metrics) {
         return makeSymbol(text2, fontName, mode, options, classes.concat(fontClasses));
-      } else if (ligatures.hasOwnProperty(text2) && fontName.slice(0, 10) === "Typewriter") {
+      } else if (Object.prototype.hasOwnProperty.call(ligatures, text2) && fontName.slice(0, 10) === "Typewriter") {
         var parts = [];
         for (var i2 = 0; i2 < text2.length; i2++) {
           parts.push(makeSymbol(text2[i2], fontName, mode, options, classes.concat(fontClasses)));
@@ -4525,10 +4512,7 @@
     };
   };
   var makeVList = function makeVList2(params, options) {
-    var {
-      children,
-      depth
-    } = getVListChildrenAndDepth(params);
+    var _getVListChildrenAndD = getVListChildrenAndDepth(params), children = _getVListChildrenAndD.children, depth = _getVListChildrenAndD.depth;
     var pstrutSize = 0;
     for (var i2 = 0; i2 < children.length; i2++) {
       var child = children[i2];
@@ -4688,7 +4672,7 @@
     oiiintSize2: ["oiiintSize2", 1.98, 0.659]
   };
   var staticSvg = function staticSvg2(value, options) {
-    var [pathName, width, height] = svgData[value];
+    var _svgData$value = svgData[value], pathName = _svgData$value[0], width = _svgData$value[1], height = _svgData$value[2];
     var path2 = new PathNode(pathName);
     var svgNode = new SvgNode([path2], {
       "width": makeEm(width),
@@ -4698,7 +4682,7 @@
       "viewBox": "0 0 " + 1e3 * width + " " + 1e3 * height,
       "preserveAspectRatio": "xMinYMin"
     });
-    var span = makeSvgSpan(["overlay"], [svgNode], options);
+    var span = makeSvgSpan(["katex-overlay"], [svgNode], options);
     span.height = height;
     span.style.height = makeEm(height);
     span.style.width = makeEm(width);
@@ -4789,27 +4773,8 @@
   var _functions = {};
   var _htmlGroupBuilders = {};
   var _mathmlGroupBuilders = {};
-  function defineFunction(_ref) {
-    var {
-      type,
-      names,
-      props,
-      handler,
-      htmlBuilder: htmlBuilder3,
-      mathmlBuilder: mathmlBuilder3
-    } = _ref;
-    var data = {
-      type,
-      numArgs: props.numArgs,
-      argTypes: props.argTypes,
-      allowedInArgument: !!props.allowedInArgument,
-      allowedInText: !!props.allowedInText,
-      allowedInMath: props.allowedInMath === void 0 ? true : props.allowedInMath,
-      numOptionalArgs: props.numOptionalArgs || 0,
-      infix: !!props.infix,
-      primitive: !!props.primitive,
-      handler
-    };
+  function defineFunction(data) {
+    var type = data.type, names = data.names, htmlBuilder3 = data.htmlBuilder, mathmlBuilder3 = data.mathmlBuilder;
     for (var i2 = 0; i2 < names.length; ++i2) {
       _functions[names[i2]] = data;
     }
@@ -4822,24 +4787,14 @@
       }
     }
   }
-  function defineFunctionBuilders(_ref2) {
-    var {
-      type,
-      htmlBuilder: htmlBuilder3,
-      mathmlBuilder: mathmlBuilder3
-    } = _ref2;
-    defineFunction({
-      type,
-      names: [],
-      props: {
-        numArgs: 0
-      },
-      handler() {
-        throw new Error("Should never be called.");
-      },
-      htmlBuilder: htmlBuilder3,
-      mathmlBuilder: mathmlBuilder3
-    });
+  function defineFunctionBuilders(_ref) {
+    var type = _ref.type, htmlBuilder3 = _ref.htmlBuilder, mathmlBuilder3 = _ref.mathmlBuilder;
+    if (htmlBuilder3) {
+      _htmlGroupBuilders[type] = htmlBuilder3;
+    }
+    if (mathmlBuilder3) {
+      _mathmlGroupBuilders[type] = mathmlBuilder3;
+    }
   }
   var normalizeArgument = function normalizeArgument2(arg) {
     return arg.type === "ordgroup" && arg.body.length === 1 ? arg.body[0] : arg;
@@ -4945,7 +4900,7 @@
       }
       if (nonspace) {
         prev.node = node;
-      } else if (isRoot && node.hasClass("newline")) {
+      } else if (isRoot && node.hasClass("katex-newline")) {
         prev.node = makeSpan(["leftmost"]);
       }
       prev.insertAfter = /* @__PURE__ */ ((index) => (n) => {
@@ -5009,8 +4964,8 @@
     }
   };
   function buildHTMLUnbreakable(children, options) {
-    var body = makeSpan(["base"], children, options);
-    var strut = makeSpan(["strut"]);
+    var body = makeSpan(["katex-base"], children, options);
+    var strut = makeSpan(["katex-strut"]);
     strut.style.height = makeEm(body.height + body.depth);
     if (body.depth) {
       strut.style.verticalAlign = makeEm(-body.depth);
@@ -5026,7 +4981,7 @@
     }
     var expression = buildExpression$1(tree, options, "root");
     var eqnNum;
-    if (expression.length === 2 && expression[1].hasClass("tag")) {
+    if (expression.length === 2 && expression[1].hasClass("katex-tag")) {
       eqnNum = expression.pop();
     }
     var children = [];
@@ -5035,7 +4990,7 @@
       parts.push(expression[i2]);
       if (expression[i2].hasClass("mbin") || expression[i2].hasClass("mrel") || expression[i2].hasClass("allowbreak")) {
         var nobreak = false;
-        while (i2 < expression.length - 1 && expression[i2 + 1].hasClass("mspace") && !expression[i2 + 1].hasClass("newline")) {
+        while (i2 < expression.length - 1 && expression[i2 + 1].hasClass("mspace") && !expression[i2 + 1].hasClass("katex-newline")) {
           i2++;
           parts.push(expression[i2]);
           if (expression[i2].hasClass("nobreak")) {
@@ -5046,7 +5001,7 @@
           children.push(buildHTMLUnbreakable(parts, options));
           parts = [];
         }
-      } else if (expression[i2].hasClass("newline")) {
+      } else if (expression[i2].hasClass("katex-newline")) {
         parts.pop();
         if (parts.length > 0) {
           children.push(buildHTMLUnbreakable(parts, options));
@@ -5061,7 +5016,7 @@
     var tagChild;
     if (tag) {
       tagChild = buildHTMLUnbreakable(buildExpression$1(tag, options, true), options);
-      tagChild.classes = ["tag"];
+      tagChild.classes = ["katex-tag"];
       children.push(tagChild);
     } else if (eqnNum) {
       children.push(eqnNum);
@@ -5109,10 +5064,10 @@
      */
     toNode() {
       var node = document.createElementNS("http://www.w3.org/1998/Math/MathML", this.type);
-      for (var attr in this.attributes) {
-        if (Object.prototype.hasOwnProperty.call(this.attributes, attr)) {
-          node.setAttribute(attr, this.attributes[attr]);
-        }
+      for (var _ref2 of Object.entries(this.attributes)) {
+        var attr = _ref2[0];
+        var value = _ref2[1];
+        node.setAttribute(attr, value);
       }
       if (this.classes.length > 0) {
         node.className = createClass(this.classes);
@@ -5135,12 +5090,12 @@
      */
     toMarkup() {
       var markup = "<" + this.type;
-      for (var attr in this.attributes) {
-        if (Object.prototype.hasOwnProperty.call(this.attributes, attr)) {
-          markup += " " + attr + '="';
-          markup += escape(this.attributes[attr]);
-          markup += '"';
-        }
+      for (var _ref4 of Object.entries(this.attributes)) {
+        var attr = _ref4[0];
+        var value = _ref4[1];
+        markup += " " + attr + '="';
+        markup += escape(value);
+        markup += '"';
       }
       if (this.classes.length > 0) {
         markup += ' class ="' + escape(createClass(this.classes)) + '"';
@@ -5249,7 +5204,8 @@
   var noVariantSymbols = /* @__PURE__ */ new Set(["\\imath", "\\jmath"]);
   var rowLikeTypes = /* @__PURE__ */ new Set(["mrow", "mtable"]);
   var makeText = function makeText2(text2, mode, options) {
-    if (symbols[mode][text2] && symbols[mode][text2].replace && text2.charCodeAt(0) !== 55349 && !(ligatures.hasOwnProperty(text2) && options && (options.fontFamily && options.fontFamily.slice(4, 6) === "tt" || options.font && options.font.slice(4, 6) === "tt"))) {
+    var _options$fontFamily, _options$font;
+    if (symbols[mode][text2] && symbols[mode][text2].replace && text2.charCodeAt(0) !== 55349 && !(Object.prototype.hasOwnProperty.call(ligatures, text2) && ((options == null || (_options$fontFamily = options.fontFamily) == null ? void 0 : _options$fontFamily.slice(4, 6)) === "tt" || (options == null || (_options$font = options.font) == null ? void 0 : _options$font.slice(4, 6)) === "tt"))) {
       text2 = symbols[mode][text2].replace;
     }
     return new TextNode(text2);
@@ -5473,6 +5429,7 @@
       this.maxSize = void 0;
       this.minRuleThickness = void 0;
       this._fontMetrics = void 0;
+      this.strict = void 0;
       this.style = data.style;
       this.color = data.color;
       this.size = data.size || _Options.BASESIZE;
@@ -5485,6 +5442,7 @@
       this.sizeMultiplier = sizeMultipliers[this.size - 1];
       this.maxSize = data.maxSize;
       this.minRuleThickness = data.minRuleThickness;
+      this.strict = data.strict;
       this._fontMetrics = void 0;
     }
     /**
@@ -5503,7 +5461,8 @@
         fontWeight: this.fontWeight,
         fontShape: this.fontShape,
         maxSize: this.maxSize,
-        minRuleThickness: this.minRuleThickness
+        minRuleThickness: this.minRuleThickness,
+        strict: this.strict
       };
       Object.assign(data, extension);
       return new _Options(data);
@@ -5642,7 +5601,7 @@
      */
     sizingClasses(oldOptions) {
       if (oldOptions.size !== this.size) {
-        return ["sizing", "reset-size" + oldOptions.size, "size" + this.size];
+        return ["katex-sizing", "reset-size" + oldOptions.size, "size" + this.size];
       } else {
         return [];
       }
@@ -5653,7 +5612,7 @@
      */
     baseSizingClasses() {
       if (this.size !== _Options.BASESIZE) {
-        return ["sizing", "reset-size" + this.size, "size" + _Options.BASESIZE];
+        return ["katex-sizing", "reset-size" + this.size, "size" + _Options.BASESIZE];
       } else {
         return [];
       }
@@ -5679,13 +5638,12 @@
     }
   };
   Options.BASESIZE = 6;
-  var optionsFromSettings = function optionsFromSettings2(settings) {
-    return new Options({
-      style: settings.displayMode ? Style$1.DISPLAY : Style$1.TEXT,
-      maxSize: settings.maxSize,
-      minRuleThickness: settings.minRuleThickness
-    });
-  };
+  var optionsFromSettings = (settings) => new Options({
+    style: settings.displayMode ? Style$1.DISPLAY : Style$1.TEXT,
+    maxSize: settings.maxSize,
+    minRuleThickness: settings.minRuleThickness,
+    strict: settings.strict
+  });
   var displayWrap = function displayWrap2(node, settings) {
     if (settings.displayMode) {
       var classes = ["katex-display"];
@@ -5714,7 +5672,7 @@
     }
     return displayWrap(katexNode, settings);
   };
-  var buildHTMLTree = function buildHTMLTree2(tree, expression, settings) {
+  var buildHTMLTree = function buildHTMLTree2(tree, settings) {
     var options = optionsFromSettings(settings);
     var htmlNode = buildHTML(tree, options);
     var katexNode = makeSpan(["katex"], [htmlNode]);
@@ -5877,7 +5835,7 @@
         if (!data) {
           throw new Error('No SVG data for "' + label + '".');
         }
-        var [paths, _minWidth, _viewBoxHeight] = data;
+        var paths = data[0], _minWidth = data[1], _viewBoxHeight = data[2];
         var _height2 = _viewBoxHeight / 1e3;
         var numSvgChildren = paths.length;
         var widthClasses;
@@ -5918,17 +5876,13 @@
           }
         }
         return {
-          span: makeSpan(["stretchy"], spans, options),
+          span: makeSpan(["katex-stretchy"], spans, options),
           minWidth: _minWidth,
           height: _height2
         };
       }
     }
-    var {
-      span,
-      minWidth,
-      height
-    } = buildSvgSpan_();
+    var _buildSvgSpan_ = buildSvgSpan_(), span = _buildSvgSpan_.span, minWidth = _buildSvgSpan_.minWidth, height = _buildSvgSpan_.height;
     span.height = height;
     span.style.height = makeEm(height);
     if (minWidth > 0) {
@@ -5940,7 +5894,7 @@
     var img;
     var totalHeight = inner2.height + inner2.depth + topPad + bottomPad;
     if (/fbox|color|angl/.test(label)) {
-      img = makeSpan(["stretchy", label], [], options);
+      img = makeSpan(["katex-stretchy", label], [], options);
       if (label === "fbox") {
         var color = options.color && options.getColor();
         if (color) {
@@ -5977,23 +5931,12 @@
     img.style.height = makeEm(totalHeight);
     return img;
   };
-  var ATOMS = {
-    "bin": 1,
-    "close": 1,
-    "inner": 1,
-    "open": 1,
-    "punct": 1,
-    "rel": 1
-  };
-  var NON_ATOMS = {
-    "accent-token": 1,
-    "mathord": 1,
-    "op-token": 1,
-    "spacing": 1,
-    "textord": 1
-  };
+  var atomList = ["bin", "close", "inner", "open", "punct", "rel"];
+  var nonAtomList = ["accent-token", "mathord", "op-token", "spacing", "textord"];
+  var Atoms = new Set(atomList);
+  var NonAtoms = new Set(nonAtomList);
   function isAtom(value) {
-    return value in ATOMS;
+    return Atoms.has(value);
   }
   function assertNodeType(node, type) {
     if (!node || node.type !== type) {
@@ -6009,10 +5952,23 @@
     return typedNode;
   }
   function checkSymbolNodeType(node) {
-    if (node && (node.type === "atom" || NON_ATOMS.hasOwnProperty(node.type))) {
+    if (node.type === "atom" || NonAtoms.has(node.type)) {
       return node;
     }
     return null;
+  }
+  function assertCharacterGroup(group, errorMessage, allowSpaces) {
+    var text2 = "";
+    for (var node of group.body) {
+      if (node.type === "textord") {
+        text2 += node.text;
+      } else if (allowSpaces && node.type === "spacing" && node.text === " ") {
+        text2 += " ";
+      } else {
+        throw new ParseError(errorMessage, group);
+      }
+    }
+    return text2;
   }
   var getBaseSymbol = (group) => {
     if (group instanceof SymbolNode) {
@@ -6057,7 +6013,7 @@
           type: "textord",
           mode: group.mode,
           text: group.label
-        }, options, "textord");
+        }, options);
         accent2 = assertSymbolDomNode(accent2);
         accent2.italic = 0;
         width = accent2.width;
@@ -6110,7 +6066,7 @@
         }]
       });
     }
-    var accentWrap = makeSpan(["mord", "accent"], [accentBody], options);
+    var accentWrap = makeSpan(["mord", "katex-accent"], [accentBody], options);
     if (supSubGroup) {
       supSubGroup.children[0] = accentWrap;
       supSubGroup.height = Math.max(accentWrap.height, supSubGroup.height);
@@ -6130,9 +6086,7 @@
   defineFunction({
     type: "accent",
     names: ["\\acute", "\\grave", "\\ddot", "\\tilde", "\\bar", "\\breve", "\\check", "\\hat", "\\vec", "\\dot", "\\mathring", "\\widecheck", "\\widehat", "\\widetilde", "\\overrightarrow", "\\overleftarrow", "\\Overrightarrow", "\\overleftrightarrow", "\\overgroup", "\\overlinesegment", "\\overleftharpoon", "\\overrightharpoon"],
-    props: {
-      numArgs: 1
-    },
+    numArgs: 1,
     handler: (context, args) => {
       var base = normalizeArgument(args[0]);
       var isStretchy = !NON_STRETCHY_ACCENT_REGEX.test(context.funcName);
@@ -6152,18 +6106,21 @@
   defineFunction({
     type: "accent",
     names: ["\\'", "\\`", "\\^", "\\~", "\\=", "\\u", "\\.", '\\"', "\\c", "\\r", "\\H", "\\v", "\\textcircled"],
-    props: {
-      numArgs: 1,
-      allowedInText: true,
-      allowedInMath: true,
-      // unless in strict mode
-      argTypes: ["primitive"]
-    },
+    numArgs: 1,
+    allowedInText: true,
+    allowedInMath: true,
+    // unless in strict mode
+    argTypes: ["primitive"],
     handler: (context, args) => {
       var base = args[0];
       var mode = context.parser.mode;
       if (mode === "math") {
-        context.parser.settings.reportNonstrict("mathVsTextAccents", "LaTeX's accent " + context.funcName + " works only in text mode");
+        handleStrict({
+          strict: context.parser.settings.strict,
+          errorCode: "mathVsTextAccents",
+          errorMsg: "LaTeX's accent " + context.funcName + " works only in text mode",
+          report: true
+        });
         mode = "text";
       }
       return {
@@ -6174,21 +6131,14 @@
         isShifty: true,
         base
       };
-    },
-    htmlBuilder: htmlBuilder$a,
-    mathmlBuilder: mathmlBuilder$9
+    }
   });
   defineFunction({
     type: "accentUnder",
     names: ["\\underleftarrow", "\\underrightarrow", "\\underleftrightarrow", "\\undergroup", "\\underlinesegment", "\\utilde"],
-    props: {
-      numArgs: 1
-    },
+    numArgs: 1,
     handler: (_ref, args) => {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       var base = args[0];
       return {
         type: "accentUnder",
@@ -6263,15 +6213,10 @@
       "\\\\cdleftarrow",
       "\\\\cdlongequal"
     ],
-    props: {
-      numArgs: 1,
-      numOptionalArgs: 1
-    },
+    numArgs: 1,
+    numOptionalArgs: 1,
     handler(_ref, args, optArgs) {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       return {
         type: "xArrow",
         mode: parser.mode,
@@ -6389,9 +6334,6 @@
       } else if (group.mclass === "mopen" || group.mclass === "mclose") {
         node.attributes.lspace = "0em";
         node.attributes.rspace = "0em";
-      } else if (group.mclass === "minner") {
-        node.attributes.lspace = "0.0556em";
-        node.attributes.width = "+0.1111em";
       }
     }
     return node;
@@ -6399,21 +6341,15 @@
   defineFunction({
     type: "mclass",
     names: ["\\mathord", "\\mathbin", "\\mathrel", "\\mathopen", "\\mathclose", "\\mathpunct", "\\mathinner"],
-    props: {
-      numArgs: 1,
-      primitive: true
-    },
+    numArgs: 1,
+    primitive: true,
     handler(_ref, args) {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       var body = args[0];
       return {
         type: "mclass",
         mode: parser.mode,
         mclass: "m" + funcName.slice(5),
-        // TODO(kevinb): don't prefix with 'm'
         body: ordargument(body),
         isCharacterBox: isCharacterBox(body)
       };
@@ -6432,13 +6368,9 @@
   defineFunction({
     type: "mclass",
     names: ["\\@binrel"],
-    props: {
-      numArgs: 2
-    },
+    numArgs: 2,
     handler(_ref2, args) {
-      var {
-        parser
-      } = _ref2;
+      var parser = _ref2.parser;
       return {
         type: "mclass",
         mode: parser.mode,
@@ -6451,14 +6383,9 @@
   defineFunction({
     type: "mclass",
     names: ["\\stackrel", "\\overset", "\\underset"],
-    props: {
-      numArgs: 2
-    },
+    numArgs: 2,
     handler(_ref3, args) {
-      var {
-        parser,
-        funcName
-      } = _ref3;
+      var parser = _ref3.parser, funcName = _ref3.funcName;
       var baseArg = args[1];
       var shiftedArg = args[0];
       var mclass;
@@ -6477,12 +6404,16 @@
         suppressBaseShift: funcName !== "\\stackrel",
         body: ordargument(baseArg)
       };
-      var supsub = {
+      var supsub = funcName === "\\underset" ? {
         type: "supsub",
         mode: shiftedArg.mode,
         base: baseOp,
-        sup: funcName === "\\underset" ? null : shiftedArg,
-        sub: funcName === "\\underset" ? shiftedArg : null
+        sub: shiftedArg
+      } : {
+        type: "supsub",
+        mode: shiftedArg.mode,
+        base: baseOp,
+        sup: shiftedArg
       };
       return {
         type: "mclass",
@@ -6491,21 +6422,15 @@
         body: [supsub],
         isCharacterBox: isCharacterBox(supsub)
       };
-    },
-    htmlBuilder: htmlBuilder$9,
-    mathmlBuilder: mathmlBuilder$8
+    }
   });
   defineFunction({
     type: "pmb",
     names: ["\\pmb"],
-    props: {
-      numArgs: 1,
-      allowedInText: true
-    },
+    numArgs: 1,
+    allowedInText: true,
     handler(_ref, args) {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       return {
         type: "pmb",
         mode: parser.mode,
@@ -6704,14 +6629,9 @@
   defineFunction({
     type: "cdlabel",
     names: ["\\\\cdleft", "\\\\cdright"],
-    props: {
-      numArgs: 1
-    },
+    numArgs: 1,
     handler(_ref, args) {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       return {
         type: "cdlabel",
         mode: parser.mode,
@@ -6745,13 +6665,9 @@
   defineFunction({
     type: "cdlabelparent",
     names: ["\\\\cdparent"],
-    props: {
-      numArgs: 1
-    },
+    numArgs: 1,
     handler(_ref2, args) {
-      var {
-        parser
-      } = _ref2;
+      var parser = _ref2.parser;
       return {
         type: "cdlabelparent",
         mode: parser.mode,
@@ -6770,26 +6686,17 @@
   defineFunction({
     type: "textord",
     names: ["\\@char"],
-    props: {
-      numArgs: 1,
-      allowedInText: true
-    },
+    numArgs: 1,
+    allowedInText: true,
     handler(_ref, args) {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       var arg = assertNodeType(args[0], "ordgroup");
-      var group = arg.body;
-      var number = "";
-      for (var i2 = 0; i2 < group.length; i2++) {
-        var node = assertNodeType(group[i2], "textord");
-        number += node.text;
-      }
+      var number = assertCharacterGroup(arg, "\\@char has non-numeric argument");
       var code = parseInt(number);
       var text2;
       if (isNaN(code)) {
         throw new ParseError("\\@char has non-numeric argument " + number);
-      } else if (code < 0 || code >= 1114111) {
+      } else if (code < 0 || code > 1114111) {
         throw new ParseError("\\@char with invalid code point " + number);
       } else if (code <= 65535) {
         text2 = String.fromCharCode(code);
@@ -6817,15 +6724,11 @@
   defineFunction({
     type: "color",
     names: ["\\textcolor"],
-    props: {
-      numArgs: 2,
-      allowedInText: true,
-      argTypes: ["color", "original"]
-    },
+    numArgs: 2,
+    allowedInText: true,
+    argTypes: ["color", "original"],
     handler(_ref, args) {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       var color = assertNodeType(args[0], "color-token").color;
       var body = args[1];
       return {
@@ -6841,16 +6744,11 @@
   defineFunction({
     type: "color",
     names: ["\\color"],
-    props: {
-      numArgs: 1,
-      allowedInText: true,
-      argTypes: ["color"]
-    },
+    numArgs: 1,
+    allowedInText: true,
+    argTypes: ["color"],
     handler(_ref2, args) {
-      var {
-        parser,
-        breakOnTokenText
-      } = _ref2;
+      var parser = _ref2.parser, breakOnTokenText = _ref2.breakOnTokenText;
       var color = assertNodeType(args[0], "color-token").color;
       parser.gullet.macros.set("\\current@color", color);
       var body = parser.parseExpression(true, breakOnTokenText);
@@ -6860,24 +6758,23 @@
         color,
         body
       };
-    },
-    htmlBuilder: htmlBuilder$8,
-    mathmlBuilder: mathmlBuilder$7
+    }
   });
   defineFunction({
     type: "cr",
     names: ["\\\\"],
-    props: {
-      numArgs: 0,
-      numOptionalArgs: 0,
-      allowedInText: true
-    },
-    handler(_ref, args, optArgs) {
-      var {
-        parser
-      } = _ref;
+    numArgs: 0,
+    numOptionalArgs: 0,
+    allowedInText: true,
+    handler(_ref) {
+      var parser = _ref.parser;
       var size = parser.gullet.future().text === "[" ? parser.parseSizeGroup(true) : null;
-      var newLine = !parser.settings.displayMode || !parser.settings.useStrictBehavior("newLineInDisplayMode", "In LaTeX, \\\\ or \\newline does nothing in display mode");
+      var newLine = !parser.settings.displayMode || !handleStrict({
+        strict: parser.settings.strict,
+        errorCode: "newLineInDisplayMode",
+        errorMsg: "In LaTeX, \\\\ or \\newline does nothing in display mode",
+        report: false
+      });
       return {
         type: "cr",
         mode: parser.mode,
@@ -6890,7 +6787,7 @@
     htmlBuilder(group, options) {
       var span = makeSpan(["mspace"], [], options);
       if (group.newLine) {
-        span.classes.push("newline");
+        span.classes.push("katex-newline");
         if (group.size) {
           span.style.marginTop = makeEm(calculateSize(group.size, options));
         }
@@ -6957,15 +6854,10 @@
       "\\\\globallong"
       // can’t be entered directly
     ],
-    props: {
-      numArgs: 0,
-      allowedInText: true
-    },
+    numArgs: 0,
+    allowedInText: true,
     handler(_ref) {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       parser.consumeSpaces();
       var token = parser.fetch();
       if (globalMap[token.text]) {
@@ -6980,16 +6872,11 @@
   defineFunction({
     type: "internal",
     names: ["\\def", "\\gdef", "\\edef", "\\xdef"],
-    props: {
-      numArgs: 0,
-      allowedInText: true,
-      primitive: true
-    },
+    numArgs: 0,
+    allowedInText: true,
+    primitive: true,
     handler(_ref2) {
-      var {
-        parser,
-        funcName
-      } = _ref2;
+      var parser = _ref2.parser, funcName = _ref2.funcName;
       var tok = parser.gullet.popToken();
       var name = tok.text;
       if (/^(?:[\\{}$&#^_]|EOF)$/.test(name)) {
@@ -7021,9 +6908,7 @@
           delimiters2[numArgs].push(tok.text);
         }
       }
-      var {
-        tokens
-      } = parser.gullet.consumeArg();
+      var _parser$gullet$consum = parser.gullet.consumeArg(), tokens = _parser$gullet$consum.tokens;
       if (insert) {
         tokens.unshift(insert);
       }
@@ -7049,16 +6934,11 @@
       "\\\\globallet"
       // can’t be entered directly
     ],
-    props: {
-      numArgs: 0,
-      allowedInText: true,
-      primitive: true
-    },
+    numArgs: 0,
+    allowedInText: true,
+    primitive: true,
     handler(_ref3) {
-      var {
-        parser,
-        funcName
-      } = _ref3;
+      var parser = _ref3.parser, funcName = _ref3.funcName;
       var name = checkControlSequence(parser.gullet.popToken());
       parser.gullet.consumeSpaces();
       var tok = getRHS(parser);
@@ -7076,16 +6956,11 @@
       "\\\\globalfuture"
       // can’t be entered directly
     ],
-    props: {
-      numArgs: 0,
-      allowedInText: true,
-      primitive: true
-    },
+    numArgs: 0,
+    allowedInText: true,
+    primitive: true,
     handler(_ref4) {
-      var {
-        parser,
-        funcName
-      } = _ref4;
+      var parser = _ref4.parser, funcName = _ref4.funcName;
       var name = checkControlSequence(parser.gullet.popToken());
       var middle = parser.gullet.popToken();
       var tok = parser.gullet.popToken();
@@ -7142,14 +7017,14 @@
     }
     return span;
   };
-  var makeGlyphSpan = function makeGlyphSpan2(symbol, font, mode) {
+  var makeGlyphSpan = function makeGlyphSpan2(symbol, font, mode, options) {
     var sizeClass;
     if (font === "Size1-Regular") {
       sizeClass = "delim-size1";
     } else {
       sizeClass = "delim-size4";
     }
-    var corner = makeSpan(["delimsizinginner", sizeClass], [makeSpan([], [makeSymbol(symbol, font, mode)])]);
+    var corner = makeSpan(["delimsizinginner", sizeClass], [makeSpan([], [makeSymbol(symbol, font, mode, options)])]);
     return {
       type: "elem",
       elem: corner
@@ -7344,7 +7219,7 @@
         elem: wrapper
       });
     } else {
-      stack.push(makeGlyphSpan(bottom, font, mode));
+      stack.push(makeGlyphSpan(bottom, font, mode, options));
       stack.push(lap);
       if (middle === null) {
         var innerHeight = realHeightTotal - topHeightTotal - bottomHeightTotal + 2 * lapInEms;
@@ -7353,12 +7228,12 @@
         var _innerHeight = (realHeightTotal - topHeightTotal - bottomHeightTotal - middleHeightTotal) / 2 + 2 * lapInEms;
         stack.push(makeInner(repeat, _innerHeight, options));
         stack.push(lap);
-        stack.push(makeGlyphSpan(middle, font, mode));
+        stack.push(makeGlyphSpan(middle, font, mode, options));
         stack.push(lap);
         stack.push(makeInner(repeat, _innerHeight, options));
       }
       stack.push(lap);
-      stack.push(makeGlyphSpan(top, font, mode));
+      stack.push(makeGlyphSpan(top, font, mode, options));
     }
     var newOptions = options.havingBaseStyle(Style$1.TEXT);
     var inner2 = makeVList({
@@ -7664,12 +7539,10 @@
   defineFunction({
     type: "delimsizing",
     names: ["\\bigl", "\\Bigl", "\\biggl", "\\Biggl", "\\bigr", "\\Bigr", "\\biggr", "\\Biggr", "\\bigm", "\\Bigm", "\\biggm", "\\Biggm", "\\big", "\\Big", "\\bigg", "\\Bigg"],
-    props: {
-      numArgs: 1,
-      argTypes: ["primitive"]
-    },
+    numArgs: 1,
+    argTypes: ["primitive"],
     handler: (context, args) => {
-      var delim = checkDelimiter(args[0], context);
+      var delim = checkDelimiter(normalizeArgument(args[0]), context);
       return {
         type: "delimsizing",
         mode: context.parser.mode,
@@ -7710,10 +7583,8 @@
   defineFunction({
     type: "leftright-right",
     names: ["\\right"],
-    props: {
-      numArgs: 1,
-      primitive: true
-    },
+    numArgs: 1,
+    primitive: true,
     handler: (context, args) => {
       var color = context.parser.gullet.macros.get("\\current@color");
       if (color && typeof color !== "string") {
@@ -7731,10 +7602,8 @@
   defineFunction({
     type: "leftright",
     names: ["\\left"],
-    props: {
-      numArgs: 1,
-      primitive: true
-    },
+    numArgs: 1,
+    primitive: true,
     handler: (context, args) => {
       var delim = checkDelimiter(args[0], context);
       var parser = context.parser;
@@ -7817,10 +7686,8 @@
   defineFunction({
     type: "middle",
     names: ["\\middle"],
-    props: {
-      numArgs: 1,
-      primitive: true
-    },
+    numArgs: 1,
+    primitive: true,
     handler: (context, args) => {
       var delim = checkDelimiter(args[0], context);
       if (!context.parser.leftrightDepth) {
@@ -7862,7 +7729,7 @@
     var imgShift;
     var isSingleChar = isCharacterBox(group.body);
     if (label === "sout") {
-      img = makeSpan(["stretchy", "sout"]);
+      img = makeSpan(["katex-stretchy", "katex-sout"]);
       img.height = options.fontMetrics().defaultRuleThickness / scale;
       imgShift = -0.5 * options.fontMetrics().xHeight;
     } else if (label === "phase") {
@@ -8032,16 +7899,11 @@
   defineFunction({
     type: "enclose",
     names: ["\\colorbox"],
-    props: {
-      numArgs: 2,
-      allowedInText: true,
-      argTypes: ["color", "hbox"]
-    },
+    numArgs: 2,
+    allowedInText: true,
+    argTypes: ["color", "hbox"],
     handler(_ref, args, optArgs) {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       var color = assertNodeType(args[0], "color-token").color;
       var body = args[1];
       return {
@@ -8058,16 +7920,11 @@
   defineFunction({
     type: "enclose",
     names: ["\\fcolorbox"],
-    props: {
-      numArgs: 3,
-      allowedInText: true,
-      argTypes: ["color", "color", "hbox"]
-    },
+    numArgs: 3,
+    allowedInText: true,
+    argTypes: ["color", "color", "hbox"],
     handler(_ref2, args, optArgs) {
-      var {
-        parser,
-        funcName
-      } = _ref2;
+      var parser = _ref2.parser, funcName = _ref2.funcName;
       var borderColor = assertNodeType(args[0], "color-token").color;
       var backgroundColor = assertNodeType(args[1], "color-token").color;
       var body = args[2];
@@ -8079,22 +7936,16 @@
         borderColor,
         body
       };
-    },
-    htmlBuilder: htmlBuilder$7,
-    mathmlBuilder: mathmlBuilder$6
+    }
   });
   defineFunction({
     type: "enclose",
     names: ["\\fbox"],
-    props: {
-      numArgs: 1,
-      argTypes: ["hbox"],
-      allowedInText: true
-    },
+    numArgs: 1,
+    argTypes: ["hbox"],
+    allowedInText: true,
     handler(_ref3, args) {
-      var {
-        parser
-      } = _ref3;
+      var parser = _ref3.parser;
       return {
         type: "enclose",
         mode: parser.mode,
@@ -8106,14 +7957,9 @@
   defineFunction({
     type: "enclose",
     names: ["\\cancel", "\\bcancel", "\\xcancel", "\\phase"],
-    props: {
-      numArgs: 1
-    },
+    numArgs: 1,
     handler(_ref4, args) {
-      var {
-        parser,
-        funcName
-      } = _ref4;
+      var parser = _ref4.parser, funcName = _ref4.funcName;
       var body = args[0];
       return {
         type: "enclose",
@@ -8121,24 +7967,22 @@
         label: funcName,
         body
       };
-    },
-    htmlBuilder: htmlBuilder$7,
-    mathmlBuilder: mathmlBuilder$6
+    }
   });
   defineFunction({
     type: "enclose",
     names: ["\\sout"],
-    props: {
-      numArgs: 1,
-      allowedInText: true
-    },
+    numArgs: 1,
+    allowedInText: true,
     handler(_ref5, args) {
-      var {
-        parser,
-        funcName
-      } = _ref5;
+      var parser = _ref5.parser, funcName = _ref5.funcName;
       if (parser.mode === "math") {
-        parser.settings.reportNonstrict("mathVsSout", "LaTeX's \\sout works only in text mode");
+        handleStrict({
+          strict: parser.settings.strict,
+          errorCode: "mathVsSout",
+          errorMsg: "LaTeX's \\sout works only in text mode",
+          report: true
+        });
       }
       var body = args[0];
       return {
@@ -8147,22 +7991,16 @@
         label: funcName,
         body
       };
-    },
-    htmlBuilder: htmlBuilder$7,
-    mathmlBuilder: mathmlBuilder$6
+    }
   });
   defineFunction({
     type: "enclose",
     names: ["\\angl"],
-    props: {
-      numArgs: 1,
-      argTypes: ["hbox"],
-      allowedInText: false
-    },
+    numArgs: 1,
+    argTypes: ["hbox"],
+    allowedInText: false,
     handler(_ref6, args) {
-      var {
-        parser
-      } = _ref6;
+      var parser = _ref6.parser;
       return {
         type: "enclose",
         mode: parser.mode,
@@ -8173,20 +8011,13 @@
   });
   var _environments = {};
   function defineEnvironment(_ref) {
-    var {
-      type,
-      names,
-      props,
-      handler,
-      htmlBuilder: htmlBuilder3,
-      mathmlBuilder: mathmlBuilder3
-    } = _ref;
+    var type = _ref.type, names = _ref.names, props = _ref.props, handler2 = _ref.handler, htmlBuilder3 = _ref.htmlBuilder, mathmlBuilder3 = _ref.mathmlBuilder;
     var data = {
       type,
       numArgs: props.numArgs || 0,
       allowedInText: false,
       numOptionalArgs: 0,
-      handler
+      handler: handler2
     };
     for (var i2 = 0; i2 < names.length; ++i2) {
       _environments[names[i2]] = data;
@@ -8278,18 +8109,7 @@
     }
   }
   function parseArray(parser, _ref, style) {
-    var {
-      hskipBeforeAndAfter,
-      addJot,
-      cols,
-      arraystretch,
-      colSeparationType,
-      autoTag,
-      singleRow,
-      emptySingleRow,
-      maxNumCols,
-      leqno
-    } = _ref;
+    var hskipBeforeAndAfter = _ref.hskipBeforeAndAfter, addJot = _ref.addJot, cols = _ref.cols, arraystretch = _ref.arraystretch, colSeparationType = _ref.colSeparationType, autoTag = _ref.autoTag, singleRow = _ref.singleRow, emptySingleRow = _ref.emptySingleRow, maxNumCols = _ref.maxNumCols, leqno = _ref.leqno;
     parser.gullet.beginGroup();
     if (!singleRow) {
       parser.gullet.macros.set("\\cr", "\\\\\\relax");
@@ -8353,13 +8173,18 @@
           if (singleRow || colSeparationType) {
             throw new ParseError("Too many tab characters: &", parser.nextToken);
           } else {
-            parser.settings.reportNonstrict("textEnv", "Too few columns specified in the {array} column argument.");
+            handleStrict({
+              strict: parser.settings.strict,
+              errorCode: "textEnv",
+              errorMsg: "Too few columns specified in the {array} column argument.",
+              report: true
+            });
           }
         }
         parser.consume();
       } else if (next === "\\end") {
         endRow();
-        if (row.length === 1 && cell.type === "styling" && cell.body.length === 1 && cell.body[0].type === "ordgroup" && cell.body[0].body.length === 0 && (body.length > 1 || !emptySingleRow)) {
+        if (row.length === 1 && cell.type === "styling" && cell.body.length === 1 && cell.body[0].type === "ordgroup" && cell.body[0].body.length === 0 && (body.length > 1 || !emptySingleRow) && !Array.isArray(tags == null ? void 0 : tags[tags.length - 1]) && !(autoTag && (tags == null ? void 0 : tags[tags.length - 1]) === true)) {
           body.pop();
         }
         if (hLinesBeforeRow.length < body.length + 1) {
@@ -8603,8 +8428,8 @@
     }
     var tableBody = makeSpan(["mtable"], cols);
     if (hlines.length > 0) {
-      var line = makeLineSpan("hline", options, ruleThickness);
-      var dashes = makeLineSpan("hdashline", options, ruleThickness);
+      var line = makeLineSpan("katex-hline", options, ruleThickness);
+      var dashes = makeLineSpan("katex-hdashline", options, ruleThickness);
       var vListElems = [{
         type: "elem",
         elem: tableBody,
@@ -8639,7 +8464,7 @@
         positionType: "individualShift",
         children: tagSpans
       });
-      var tagCol = makeSpan(["tag"], [eqnNumCol], options);
+      var tagCol = makeSpan(["katex-tag"], [eqnNumCol], options);
       return makeFragment([tableBody, tagCol]);
     }
   };
@@ -8749,14 +8574,13 @@
       validateAmsEnvironmentContext(context);
     }
     var cols = [];
-    var separationType = context.envName.includes("at") ? "alignat" : "align";
     var isSplit = context.envName === "split";
     var res = parseArray(context.parser, {
       cols,
       addJot: true,
       autoTag: isSplit ? void 0 : getAutoTag(context.envName),
       emptySingleRow: true,
-      colSeparationType: separationType,
+      colSeparationType: context.envName.includes("at") ? "alignat" : "align",
       maxNumCols: isSplit ? 2 : void 0,
       leqno: context.parser.settings.leqno
     }, "display");
@@ -8768,18 +8592,18 @@
       body: []
     };
     if (args[0] && args[0].type === "ordgroup") {
-      var arg0 = "";
-      for (var i2 = 0; i2 < args[0].body.length; i2++) {
-        var textord2 = assertNodeType(args[0].body[i2], "textord");
-        arg0 += textord2.text;
+      var message = "Number of columns should be a positive integer";
+      var numColumns = assertCharacterGroup(args[0], message);
+      if (!/^[0-9]+$/.test(numColumns) || Number(numColumns) < 1) {
+        throw new ParseError(message, args[0]);
       }
-      numMaths = Number(arg0);
+      numMaths = Number(numColumns);
       numCols = numMaths * 2;
     }
     var isAligned = !numCols;
     res.body.forEach(function(row) {
-      for (var _i42 = 1; _i42 < row.length; _i42 += 2) {
-        var styling = assertNodeType(row[_i42], "styling");
+      for (var i3 = 1; i3 < row.length; i3 += 2) {
+        var styling = assertNodeType(row[i3], "styling");
         var ordgroup = assertNodeType(styling.body[0], "ordgroup");
         ordgroup.body.unshift(emptyGroup);
       }
@@ -8792,15 +8616,15 @@
         numCols = row.length;
       }
     });
-    for (var _i52 = 0; _i52 < numCols; ++_i52) {
+    for (var i2 = 0; i2 < numCols; ++i2) {
       var align = "r";
       var pregap = 0;
-      if (_i52 % 2 === 1) {
+      if (i2 % 2 === 1) {
         align = "l";
-      } else if (_i52 > 0 && isAligned) {
+      } else if (i2 > 0 && isAligned) {
         pregap = 1;
       }
-      cols[_i52] = {
+      cols[i2] = {
         type: "align",
         align,
         pregap,
@@ -9091,11 +8915,9 @@
     type: "text",
     // Doesn't matter what this is.
     names: ["\\hline", "\\hdashline"],
-    props: {
-      numArgs: 0,
-      allowedInText: true,
-      allowedInMath: true
-    },
+    numArgs: 0,
+    allowedInText: true,
+    allowedInMath: true,
     handler(context, args) {
       throw new ParseError(context.funcName + " valid only within array environment");
     }
@@ -9104,32 +8926,21 @@
   defineFunction({
     type: "environment",
     names: ["\\begin", "\\end"],
-    props: {
-      numArgs: 1,
-      argTypes: ["text"]
-    },
+    numArgs: 1,
+    argTypes: ["text"],
     handler(_ref, args) {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       var nameGroup = args[0];
       if (nameGroup.type !== "ordgroup") {
         throw new ParseError("Invalid environment name", nameGroup);
       }
-      var envName = "";
-      for (var i2 = 0; i2 < nameGroup.body.length; ++i2) {
-        envName += assertNodeType(nameGroup.body[i2], "textord").text;
-      }
+      var envName = assertCharacterGroup(nameGroup, "Environment name should contain only text characters and spaces", true);
       if (funcName === "\\begin") {
-        if (!environments.hasOwnProperty(envName)) {
+        if (!Object.prototype.hasOwnProperty.call(environments, envName)) {
           throw new ParseError("No such environment: " + envName, nameGroup);
         }
         var env = environments[envName];
-        var {
-          args: _args,
-          optArgs
-        } = parser.parseArguments("\\begin{" + envName + "}", env);
+        var _parser$parseArgument = parser.parseArguments("\\begin{" + envName + "}", env), _args = _parser$parseArgument.args, optArgs = _parser$parseArgument.optArgs;
         var context = {
           mode: parser.mode,
           envName,
@@ -9188,20 +8999,12 @@
       "\\bold",
       "\\frak"
     ],
-    props: {
-      numArgs: 1,
-      allowedInArgument: true
-    },
+    numArgs: 1,
+    allowedInArgument: true,
     handler: (_ref, args) => {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       var body = normalizeArgument(args[0]);
-      var func = funcName;
-      if (func in fontAliases) {
-        func = fontAliases[func];
-      }
+      var func = funcName in fontAliases ? fontAliases[funcName] : funcName;
       return {
         type: "font",
         mode: parser.mode,
@@ -9215,13 +9018,9 @@
   defineFunction({
     type: "mclass",
     names: ["\\boldsymbol", "\\bm"],
-    props: {
-      numArgs: 1
-    },
+    numArgs: 1,
     handler: (_ref2, args) => {
-      var {
-        parser
-      } = _ref2;
+      var parser = _ref2.parser;
       var body = args[0];
       return {
         type: "mclass",
@@ -9240,19 +9039,11 @@
   defineFunction({
     type: "font",
     names: ["\\rm", "\\sf", "\\tt", "\\bf", "\\it", "\\cal"],
-    props: {
-      numArgs: 0,
-      allowedInText: true
-    },
+    numArgs: 0,
+    allowedInText: true,
     handler: (_ref3, args) => {
-      var {
-        parser,
-        funcName,
-        breakOnTokenText
-      } = _ref3;
-      var {
-        mode
-      } = parser;
+      var parser = _ref3.parser, funcName = _ref3.funcName, breakOnTokenText = _ref3.breakOnTokenText;
+      var mode = parser.mode;
       var body = parser.parseExpression(true, breakOnTokenText);
       return {
         type: "font",
@@ -9264,9 +9055,7 @@
           body
         }
       };
-    },
-    htmlBuilder: htmlBuilder$5,
-    mathmlBuilder: mathmlBuilder$4
+    }
   });
   var htmlBuilder$4 = (group, options) => {
     var style = options.style;
@@ -9446,15 +9235,10 @@
       "\\\\brackfrac"
       // ditto
     ],
-    props: {
-      numArgs: 2,
-      allowedInArgument: true
-    },
+    numArgs: 2,
+    allowedInArgument: true,
     handler: (_ref, args) => {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       var numer = args[0];
       var denom = args[1];
       var hasBarLine;
@@ -9515,16 +9299,10 @@
   defineFunction({
     type: "infix",
     names: ["\\over", "\\choose", "\\atop", "\\brace", "\\brack"],
-    props: {
-      numArgs: 0,
-      infix: true
-    },
+    numArgs: 0,
+    infix: true,
     handler(_ref2) {
-      var {
-        parser,
-        funcName,
-        token
-      } = _ref2;
+      var parser = _ref2.parser, funcName = _ref2.funcName, token = _ref2.token;
       var replaceWith;
       switch (funcName) {
         case "\\over":
@@ -9565,15 +9343,11 @@
   defineFunction({
     type: "genfrac",
     names: ["\\genfrac"],
-    props: {
-      numArgs: 6,
-      allowedInArgument: true,
-      argTypes: ["math", "math", "size", "text", "math", "math"]
-    },
+    numArgs: 6,
+    allowedInArgument: true,
+    argTypes: ["math", "math", "size", "text", "math", "math"],
     handler(_ref3, args) {
-      var {
-        parser
-      } = _ref3;
+      var parser = _ref3.parser;
       var numer = args[4];
       var denom = args[5];
       var leftNode = normalizeArgument(args[0]);
@@ -9616,17 +9390,13 @@
   defineFunction({
     type: "infix",
     names: ["\\above"],
-    props: {
-      numArgs: 1,
-      argTypes: ["size"],
-      infix: true
-    },
+    numArgs: 1,
+    argTypes: ["size"],
+    infix: true,
     handler(_ref4, args) {
-      var {
-        parser,
-        funcName,
-        token
-      } = _ref4;
+      var parser = _ref4.parser;
+      _ref4.funcName;
+      var token = _ref4.token;
       return {
         type: "infix",
         mode: parser.mode,
@@ -9639,15 +9409,11 @@
   defineFunction({
     type: "genfrac",
     names: ["\\\\abovefrac"],
-    props: {
-      numArgs: 3,
-      argTypes: ["math", "size", "math"]
-    },
+    numArgs: 3,
+    argTypes: ["math", "size", "math"],
     handler: (_ref5, args) => {
-      var {
-        parser,
-        funcName
-      } = _ref5;
+      var parser = _ref5.parser;
+      _ref5.funcName;
       var numer = args[0];
       var barSize = assertNodeType(args[1], "infix").size;
       if (!barSize) {
@@ -9755,14 +9521,9 @@
   defineFunction({
     type: "horizBrace",
     names: ["\\overbrace", "\\underbrace", "\\overbracket", "\\underbracket"],
-    props: {
-      numArgs: 1
-    },
+    numArgs: 1,
     handler(_ref, args) {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       return {
         type: "horizBrace",
         mode: parser.mode,
@@ -9777,15 +9538,11 @@
   defineFunction({
     type: "href",
     names: ["\\href"],
-    props: {
-      numArgs: 2,
-      argTypes: ["url", "original"],
-      allowedInText: true
-    },
+    numArgs: 2,
+    argTypes: ["url", "original"],
+    allowedInText: true,
     handler: (_ref, args) => {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       var body = args[1];
       var href = assertNodeType(args[0], "url").url;
       if (!parser.settings.isTrusted({
@@ -9817,15 +9574,11 @@
   defineFunction({
     type: "href",
     names: ["\\url"],
-    props: {
-      numArgs: 1,
-      argTypes: ["url"],
-      allowedInText: true
-    },
+    numArgs: 1,
+    argTypes: ["url"],
+    allowedInText: true,
     handler: (_ref2, args) => {
-      var {
-        parser
-      } = _ref2;
+      var parser = _ref2.parser;
       var href = assertNodeType(args[0], "url").url;
       if (!parser.settings.isTrusted({
         command: "\\url",
@@ -9862,16 +9615,12 @@
   defineFunction({
     type: "hbox",
     names: ["\\hbox"],
-    props: {
-      numArgs: 1,
-      argTypes: ["text"],
-      allowedInText: true,
-      primitive: true
-    },
+    numArgs: 1,
+    argTypes: ["text"],
+    allowedInText: true,
+    primitive: true,
     handler(_ref, args) {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       return {
         type: "hbox",
         mode: parser.mode,
@@ -9889,21 +9638,21 @@
   defineFunction({
     type: "html",
     names: ["\\htmlClass", "\\htmlId", "\\htmlStyle", "\\htmlData"],
-    props: {
-      numArgs: 2,
-      argTypes: ["raw", "original"],
-      allowedInText: true
-    },
+    numArgs: 2,
+    argTypes: ["raw", "original"],
+    allowedInText: true,
     handler: (_ref, args) => {
-      var {
-        parser,
-        funcName,
-        token
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
+      _ref.token;
       var value = assertNodeType(args[0], "raw").string;
       var body = args[1];
       if (parser.settings.strict) {
-        parser.settings.reportNonstrict("htmlExtension", "HTML extension is disabled on strict mode");
+        handleStrict({
+          strict: parser.settings.strict,
+          errorCode: "htmlExtension",
+          errorMsg: "HTML extension is disabled on strict mode",
+          report: true
+        });
       }
       var trustContext;
       var attributes = {};
@@ -9930,9 +9679,23 @@
           };
           break;
         case "\\htmlData": {
-          var data = value.split(",");
-          for (var i2 = 0; i2 < data.length; i2++) {
-            var item = data[i2];
+          var ESCAPED_COMMA = "{,}";
+          var data = [];
+          var current = "";
+          for (var i2 = 0; i2 < value.length; i2++) {
+            if (value.startsWith(ESCAPED_COMMA, i2)) {
+              current += ",";
+              i2 += ESCAPED_COMMA.length - 1;
+            } else if (value[i2] === ",") {
+              data.push(current);
+              current = "";
+            } else {
+              current += value[i2];
+            }
+          }
+          data.push(current);
+          for (var _i6 = 0; _i6 < data.length; _i6++) {
+            var item = data[_i6];
             var firstEquals = item.indexOf("=");
             if (firstEquals < 0) {
               throw new ParseError("\\htmlData key/value '" + item + "' missing equals sign");
@@ -9967,9 +9730,11 @@
         classes.push(...group.attributes.class.trim().split(/\s+/));
       }
       var span = makeSpan(classes, elements, options);
-      for (var attr in group.attributes) {
-        if (attr !== "class" && group.attributes.hasOwnProperty(attr)) {
-          span.setAttribute(attr, group.attributes[attr]);
+      for (var _ref3 of Object.entries(group.attributes)) {
+        var attr = _ref3[0];
+        var value = _ref3[1];
+        if (attr !== "class") {
+          span.setAttribute(attr, value);
         }
       }
       return span;
@@ -9981,15 +9746,11 @@
   defineFunction({
     type: "htmlmathml",
     names: ["\\html@mathml"],
-    props: {
-      numArgs: 2,
-      allowedInArgument: true,
-      allowedInText: true
-    },
+    numArgs: 2,
+    allowedInArgument: true,
+    allowedInText: true,
     handler: (_ref, args) => {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       return {
         type: "htmlmathml",
         mode: parser.mode,
@@ -10030,16 +9791,12 @@
   defineFunction({
     type: "includegraphics",
     names: ["\\includegraphics"],
-    props: {
-      numArgs: 1,
-      numOptionalArgs: 1,
-      argTypes: ["raw", "url"],
-      allowedInText: false
-    },
+    numArgs: 1,
+    numOptionalArgs: 1,
+    argTypes: ["raw", "url"],
+    allowedInText: false,
     handler: (_ref, args, optArgs) => {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       var width = {
         number: 0,
         unit: "em"
@@ -10146,31 +9903,41 @@
   defineFunction({
     type: "kern",
     names: ["\\kern", "\\mkern", "\\hskip", "\\mskip"],
-    props: {
-      numArgs: 1,
-      argTypes: ["size"],
-      primitive: true,
-      allowedInText: true
-    },
+    numArgs: 1,
+    argTypes: ["size"],
+    primitive: true,
+    allowedInText: true,
     handler(_ref, args) {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       var size = assertNodeType(args[0], "size");
       if (parser.settings.strict) {
         var mathFunction = funcName[1] === "m";
         var muUnit = size.value.unit === "mu";
         if (mathFunction) {
           if (!muUnit) {
-            parser.settings.reportNonstrict("mathVsTextUnits", "LaTeX's " + funcName + " supports only mu units, " + ("not " + size.value.unit + " units"));
+            handleStrict({
+              strict: parser.settings.strict,
+              errorCode: "mathVsTextUnits",
+              errorMsg: "LaTeX's " + funcName + " supports only mu units, " + ("not " + size.value.unit + " units"),
+              report: true
+            });
           }
           if (parser.mode !== "math") {
-            parser.settings.reportNonstrict("mathVsTextUnits", "LaTeX's " + funcName + " works only in math mode");
+            handleStrict({
+              strict: parser.settings.strict,
+              errorCode: "mathVsTextUnits",
+              errorMsg: "LaTeX's " + funcName + " works only in math mode",
+              report: true
+            });
           }
         } else {
           if (muUnit) {
-            parser.settings.reportNonstrict("mathVsTextUnits", "LaTeX's " + funcName + " doesn't support mu units");
+            handleStrict({
+              strict: parser.settings.strict,
+              errorCode: "mathVsTextUnits",
+              errorMsg: "LaTeX's " + funcName + " doesn't support mu units",
+              report: true
+            });
           }
         }
       }
@@ -10191,15 +9958,10 @@
   defineFunction({
     type: "lap",
     names: ["\\mathllap", "\\mathrlap", "\\mathclap"],
-    props: {
-      numArgs: 1,
-      allowedInText: true
-    },
+    numArgs: 1,
+    allowedInText: true,
     handler: (_ref, args) => {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       var body = args[0];
       return {
         type: "lap",
@@ -10212,20 +9974,20 @@
       var inner2;
       if (group.alignment === "clap") {
         inner2 = makeSpan([], [buildGroup$1(group.body, options)]);
-        inner2 = makeSpan(["inner"], [inner2], options);
+        inner2 = makeSpan(["katex-inner"], [inner2], options);
       } else {
-        inner2 = makeSpan(["inner"], [buildGroup$1(group.body, options)]);
+        inner2 = makeSpan(["katex-inner"], [buildGroup$1(group.body, options)]);
       }
-      var fix = makeSpan(["fix"], []);
+      var fix = makeSpan(["katex-fix"], []);
       var node = makeSpan([group.alignment], [inner2, fix], options);
-      var strut = makeSpan(["strut"]);
+      var strut = makeSpan(["katex-strut"]);
       strut.style.height = makeEm(node.height + node.depth);
       if (node.depth) {
         strut.style.verticalAlign = makeEm(-node.depth);
       }
       node.children.unshift(strut);
-      node = makeSpan(["thinbox"], [node], options);
-      return makeSpan(["mord", "vbox"], [node], options);
+      node = makeSpan(["katex-thinbox"], [node], options);
+      return makeSpan(["mord", "katex-vbox"], [node], options);
     },
     mathmlBuilder: (group, options) => {
       var node = new MathNode("mpadded", [buildGroup2(group.body, options)]);
@@ -10240,16 +10002,11 @@
   defineFunction({
     type: "styling",
     names: ["\\(", "$"],
-    props: {
-      numArgs: 0,
-      allowedInText: true,
-      allowedInMath: false
-    },
+    numArgs: 0,
+    allowedInText: true,
+    allowedInMath: false,
     handler(_ref, args) {
-      var {
-        funcName,
-        parser
-      } = _ref;
+      var funcName = _ref.funcName, parser = _ref.parser;
       var outerMode = parser.mode;
       parser.switchMode("math");
       var close2 = funcName === "\\(" ? "\\)" : "$";
@@ -10269,11 +10026,9 @@
     type: "text",
     // Doesn't matter what this is.
     names: ["\\)", "\\]"],
-    props: {
-      numArgs: 0,
-      allowedInText: true,
-      allowedInMath: false
-    },
+    numArgs: 0,
+    allowedInText: true,
+    allowedInMath: false,
     handler(context, args) {
       throw new ParseError("Mismatched " + context.funcName);
     }
@@ -10295,14 +10050,10 @@
   defineFunction({
     type: "mathchoice",
     names: ["\\mathchoice"],
-    props: {
-      numArgs: 4,
-      primitive: true
-    },
+    numArgs: 4,
+    primitive: true,
     handler: (_ref, args) => {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       return {
         type: "mathchoice",
         mode: parser.mode,
@@ -10540,14 +10291,9 @@
   defineFunction({
     type: "op",
     names: ["\\coprod", "\\bigvee", "\\bigwedge", "\\biguplus", "\\bigcap", "\\bigcup", "\\intop", "\\prod", "\\sum", "\\bigotimes", "\\bigoplus", "\\bigodot", "\\bigsqcup", "\\smallint", "\u220F", "\u2210", "\u2211", "\u22C0", "\u22C1", "\u22C2", "\u22C3", "\u2A00", "\u2A01", "\u2A02", "\u2A04", "\u2A06"],
-    props: {
-      numArgs: 0
-    },
+    numArgs: 0,
     handler: (_ref, args) => {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       var fName = funcName;
       if (fName.length === 1) {
         fName = singleCharBigOps[fName];
@@ -10567,14 +10313,10 @@
   defineFunction({
     type: "op",
     names: ["\\mathop"],
-    props: {
-      numArgs: 1,
-      primitive: true
-    },
+    numArgs: 1,
+    primitive: true,
     handler: (_ref2, args) => {
-      var {
-        parser
-      } = _ref2;
+      var parser = _ref2.parser;
       var body = args[0];
       return {
         type: "op",
@@ -10584,9 +10326,7 @@
         symbol: false,
         body: ordargument(body)
       };
-    },
-    htmlBuilder: htmlBuilder$2,
-    mathmlBuilder: mathmlBuilder$1
+    }
   });
   var singleCharIntegrals = {
     "\u222B": "\\int",
@@ -10599,14 +10339,9 @@
   defineFunction({
     type: "op",
     names: ["\\arcsin", "\\arccos", "\\arctan", "\\arctg", "\\arcctg", "\\arg", "\\ch", "\\cos", "\\cosec", "\\cosh", "\\cot", "\\cotg", "\\coth", "\\csc", "\\ctg", "\\cth", "\\deg", "\\dim", "\\exp", "\\hom", "\\ker", "\\lg", "\\ln", "\\log", "\\sec", "\\sin", "\\sinh", "\\sh", "\\tan", "\\tanh", "\\tg", "\\th"],
-    props: {
-      numArgs: 0
-    },
+    numArgs: 0,
     handler(_ref3) {
-      var {
-        parser,
-        funcName
-      } = _ref3;
+      var parser = _ref3.parser, funcName = _ref3.funcName;
       return {
         type: "op",
         mode: parser.mode,
@@ -10615,21 +10350,14 @@
         symbol: false,
         name: funcName
       };
-    },
-    htmlBuilder: htmlBuilder$2,
-    mathmlBuilder: mathmlBuilder$1
+    }
   });
   defineFunction({
     type: "op",
     names: ["\\det", "\\gcd", "\\inf", "\\lim", "\\max", "\\min", "\\Pr", "\\sup"],
-    props: {
-      numArgs: 0
-    },
+    numArgs: 0,
     handler(_ref4) {
-      var {
-        parser,
-        funcName
-      } = _ref4;
+      var parser = _ref4.parser, funcName = _ref4.funcName;
       return {
         type: "op",
         mode: parser.mode,
@@ -10638,22 +10366,15 @@
         symbol: false,
         name: funcName
       };
-    },
-    htmlBuilder: htmlBuilder$2,
-    mathmlBuilder: mathmlBuilder$1
+    }
   });
   defineFunction({
     type: "op",
     names: ["\\int", "\\iint", "\\iiint", "\\oint", "\\oiint", "\\oiiint", "\u222B", "\u222C", "\u222D", "\u222E", "\u222F", "\u2230"],
-    props: {
-      numArgs: 0,
-      allowedInArgument: true
-    },
+    numArgs: 0,
+    allowedInArgument: true,
     handler(_ref5) {
-      var {
-        parser,
-        funcName
-      } = _ref5;
+      var parser = _ref5.parser, funcName = _ref5.funcName;
       var fName = funcName;
       if (fName.length === 1) {
         fName = singleCharIntegrals[fName];
@@ -10666,9 +10387,7 @@
         symbol: true,
         name: fName
       };
-    },
-    htmlBuilder: htmlBuilder$2,
-    mathmlBuilder: mathmlBuilder$1
+    }
   });
   var htmlBuilder$1 = (grp, options) => {
     var supGroup;
@@ -10760,14 +10479,9 @@
   defineFunction({
     type: "operatorname",
     names: ["\\operatorname@", "\\operatornamewithlimits"],
-    props: {
-      numArgs: 1
-    },
+    numArgs: 1,
     handler: (_ref, args) => {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       var body = args[0];
       return {
         type: "operatorname",
@@ -10797,13 +10511,9 @@
   defineFunction({
     type: "overline",
     names: ["\\overline"],
-    props: {
-      numArgs: 1
-    },
+    numArgs: 1,
     handler(_ref, args) {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       var body = args[0];
       return {
         type: "overline",
@@ -10831,7 +10541,7 @@
           size: defaultRuleThickness
         }]
       });
-      return makeSpan(["mord", "overline"], [vlist], options);
+      return makeSpan(["mord", "katex-overline"], [vlist], options);
     },
     mathmlBuilder(group, options) {
       var operator = new MathNode("mo", [new TextNode("\u203E")]);
@@ -10844,14 +10554,10 @@
   defineFunction({
     type: "phantom",
     names: ["\\phantom"],
-    props: {
-      numArgs: 1,
-      allowedInText: true
-    },
+    numArgs: 1,
+    allowedInText: true,
     handler: (_ref, args) => {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       var body = args[0];
       return {
         type: "phantom",
@@ -10872,14 +10578,10 @@
   defineFunction({
     type: "vphantom",
     names: ["\\vphantom"],
-    props: {
-      numArgs: 1,
-      allowedInText: true
-    },
+    numArgs: 1,
+    allowedInText: true,
     handler: (_ref2, args) => {
-      var {
-        parser
-      } = _ref2;
+      var parser = _ref2.parser;
       var body = args[0];
       return {
         type: "vphantom",
@@ -10888,8 +10590,8 @@
       };
     },
     htmlBuilder: (group, options) => {
-      var inner2 = makeSpan(["inner"], [buildGroup$1(group.body, options.withPhantom())]);
-      var fix = makeSpan(["fix"], []);
+      var inner2 = makeSpan(["katex-inner"], [buildGroup$1(group.body, options.withPhantom())]);
+      var fix = makeSpan(["katex-fix"], []);
       return makeSpan(["mord", "rlap"], [inner2, fix], options);
     },
     mathmlBuilder: (group, options) => {
@@ -10903,15 +10605,11 @@
   defineFunction({
     type: "raisebox",
     names: ["\\raisebox"],
-    props: {
-      numArgs: 2,
-      argTypes: ["size", "hbox"],
-      allowedInText: true
-    },
+    numArgs: 2,
+    argTypes: ["size", "hbox"],
+    allowedInText: true,
     handler(_ref, args) {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       var amount = assertNodeType(args[0], "size").value;
       var body = args[1];
       return {
@@ -10940,18 +10638,43 @@
       return node;
     }
   });
+  var handler = (_ref, args) => {
+    var parser = _ref.parser;
+    return {
+      type: "reflectbox",
+      mode: parser.mode,
+      body: args[0]
+    };
+  };
+  defineFunction({
+    type: "reflectbox",
+    names: ["\\reflectbox"],
+    numArgs: 1,
+    argTypes: ["hbox"],
+    allowedInText: true,
+    handler,
+    htmlBuilder(group, options) {
+      return makeSpan(["mord", "reflectbox"], [buildGroup$1(group.body, options)], options);
+    },
+    mathmlBuilder(group, options) {
+      return buildGroup2(group.body, options);
+    }
+  });
+  defineFunction({
+    type: "reflectbox",
+    names: ["\\mathreflectbox"],
+    numArgs: 1,
+    argTypes: ["math"],
+    handler
+  });
   defineFunction({
     type: "internal",
     names: ["\\relax"],
-    props: {
-      numArgs: 0,
-      allowedInText: true,
-      allowedInArgument: true
-    },
+    numArgs: 0,
+    allowedInText: true,
+    allowedInArgument: true,
     handler(_ref) {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       return {
         type: "internal",
         mode: parser.mode
@@ -10961,17 +10684,13 @@
   defineFunction({
     type: "rule",
     names: ["\\rule"],
-    props: {
-      numArgs: 2,
-      numOptionalArgs: 1,
-      allowedInText: true,
-      allowedInMath: true,
-      argTypes: ["size", "size", "size"]
-    },
+    numArgs: 2,
+    numOptionalArgs: 1,
+    allowedInText: true,
+    allowedInMath: true,
+    argTypes: ["size", "size", "size"],
     handler(_ref, args, optArgs) {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       var shift = optArgs[0];
       var width = assertNodeType(args[0], "size");
       var height = assertNodeType(args[1], "size");
@@ -10984,7 +10703,7 @@
       };
     },
     htmlBuilder(group, options) {
-      var rule = makeSpan(["mord", "rule"], [], options);
+      var rule = makeSpan(["mord", "katex-rule"], [], options);
       var width = calculateSize(group.width, options);
       var height = calculateSize(group.height, options);
       var shift = group.shift ? calculateSize(group.shift, options) : 0;
@@ -11021,7 +10740,7 @@
     var inner2 = buildExpression$1(value, options, false);
     var multiplier = options.sizeMultiplier / baseOptions.sizeMultiplier;
     for (var i2 = 0; i2 < inner2.length; i2++) {
-      var pos = inner2[i2].classes.indexOf("sizing");
+      var pos = inner2[i2].classes.indexOf("katex-sizing");
       if (pos < 0) {
         Array.prototype.push.apply(inner2[i2].classes, options.sizingClasses(baseOptions));
       } else if (inner2[i2].classes[pos + 1] === "reset-size" + options.size) {
@@ -11040,16 +10759,10 @@
   defineFunction({
     type: "sizing",
     names: sizeFuncs,
-    props: {
-      numArgs: 0,
-      allowedInText: true
-    },
+    numArgs: 0,
+    allowedInText: true,
     handler: (_ref, args) => {
-      var {
-        breakOnTokenText,
-        funcName,
-        parser
-      } = _ref;
+      var breakOnTokenText = _ref.breakOnTokenText, funcName = _ref.funcName, parser = _ref.parser;
       var body = parser.parseExpression(false, breakOnTokenText);
       return {
         type: "sizing",
@@ -11071,15 +10784,11 @@
   defineFunction({
     type: "smash",
     names: ["\\smash"],
-    props: {
-      numArgs: 1,
-      numOptionalArgs: 1,
-      allowedInText: true
-    },
+    numArgs: 1,
+    numOptionalArgs: 1,
+    allowedInText: true,
     handler: (_ref, args, optArgs) => {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       var smashHeight = false;
       var smashDepth = false;
       var tbArg = optArgs[0] && assertNodeType(optArgs[0], "ordgroup");
@@ -11123,7 +10832,7 @@
         node.depth = 0;
       }
       if (group.smashHeight && group.smashDepth) {
-        return makeSpan(["mord", "smash"], [node], options);
+        return makeSpan(["mord", "katex-smash"], [node], options);
       }
       if (node.children) {
         for (var i2 = 0; i2 < node.children.length; i2++) {
@@ -11158,14 +10867,10 @@
   defineFunction({
     type: "sqrt",
     names: ["\\sqrt"],
-    props: {
-      numArgs: 1,
-      numOptionalArgs: 1
-    },
+    numArgs: 1,
+    numOptionalArgs: 1,
     handler(_ref, args, optArgs) {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       var index = optArgs[0];
       var body = args[0];
       return {
@@ -11189,11 +10894,7 @@
       }
       var lineClearance = theta + phi / 4;
       var minDelimiterHeight = inner2.height + inner2.depth + lineClearance + theta;
-      var {
-        span: img,
-        ruleWidth,
-        advanceWidth
-      } = makeSqrtImage(minDelimiterHeight, options);
+      var _makeSqrtImage = makeSqrtImage(minDelimiterHeight, options), img = _makeSqrtImage.span, ruleWidth = _makeSqrtImage.ruleWidth, advanceWidth = _makeSqrtImage.advanceWidth;
       var delimDepth = img.height - ruleWidth;
       if (delimDepth > inner2.height + inner2.depth + lineClearance) {
         lineClearance = (lineClearance + delimDepth - inner2.height - inner2.depth) / 2;
@@ -11231,15 +10932,12 @@
             elem: rootm
           }]
         });
-        var rootVListWrap = makeSpan(["root"], [rootVList]);
+        var rootVListWrap = makeSpan(["katex-root"], [rootVList]);
         return makeSpan(["mord", "sqrt"], [rootVListWrap, body], options);
       }
     },
     mathmlBuilder(group, options) {
-      var {
-        body,
-        index
-      } = group;
+      var body = group.body, index = group.index;
       return index ? new MathNode("mroot", [buildGroup2(body, options), buildGroup2(index, options)]) : new MathNode("msqrt", [buildGroup2(body, options)]);
     }
   });
@@ -11255,17 +10953,11 @@
   defineFunction({
     type: "styling",
     names: ["\\displaystyle", "\\textstyle", "\\scriptstyle", "\\scriptscriptstyle"],
-    props: {
-      numArgs: 0,
-      allowedInText: true,
-      primitive: true
-    },
+    numArgs: 0,
+    allowedInText: true,
+    primitive: true,
     handler(_ref, args) {
-      var {
-        breakOnTokenText,
-        funcName,
-        parser
-      } = _ref;
+      var breakOnTokenText = _ref.breakOnTokenText, funcName = _ref.funcName, parser = _ref.parser;
       var body = parser.parseExpression(true, breakOnTokenText);
       var style = funcName.slice(1, funcName.length - 5);
       if (!isStyleStr(style)) {
@@ -11334,11 +11026,7 @@
       if (builderDelegate) {
         return builderDelegate(group, options);
       }
-      var {
-        base: valueBase,
-        sup: valueSup,
-        sub: valueSub
-      } = group;
+      var valueBase = group.base, valueSup = group.sup, valueSub = group.sub;
       var base = buildGroup$1(valueBase, options);
       var supm;
       var subm;
@@ -11521,7 +11209,7 @@
   defineFunctionBuilders({
     type: "mathord",
     htmlBuilder(group, options) {
-      return makeOrd(group, options, "mathord");
+      return makeOrd(group, options);
     },
     mathmlBuilder(group, options) {
       var node = new MathNode("mi", [makeText(group.text, group.mode, options)]);
@@ -11535,7 +11223,7 @@
   defineFunctionBuilders({
     type: "textord",
     htmlBuilder(group, options) {
-      return makeOrd(group, options, "textord");
+      return makeOrd(group, options);
     },
     mathmlBuilder(group, options) {
       var text2 = makeText(group.text, group.mode, options);
@@ -11556,44 +11244,37 @@
       return node;
     }
   });
-  var cssSpace = {
-    "\\nobreak": "nobreak",
-    "\\allowbreak": "allowbreak"
-  };
-  var regularSpace = {
-    " ": {},
-    "\\ ": {},
-    "~": {
-      className: "nobreak"
-    },
-    "\\space": {},
-    "\\nobreakspace": {
-      className: "nobreak"
-    }
-  };
+  var cssSpace = /* @__PURE__ */ new Map([["\\nobreak", "nobreak"], ["\\allowbreak", "allowbreak"]]);
+  var regularSpace = /* @__PURE__ */ new Map([[" ", {}], ["\\ ", {}], ["~", {
+    className: "nobreak"
+  }], ["\\space", {}], ["\\nobreakspace", {
+    className: "nobreak"
+  }]]);
   defineFunctionBuilders({
     type: "spacing",
     htmlBuilder(group, options) {
-      if (regularSpace.hasOwnProperty(group.text)) {
-        var className = regularSpace[group.text].className || "";
+      var regularSpaceItem = regularSpace.get(group.text);
+      var cssSpaceClass = cssSpace.get(group.text);
+      if (regularSpaceItem) {
+        var className = regularSpaceItem.className || "";
         if (group.mode === "text") {
-          var ord = makeOrd(group, options, "textord");
+          var ord = makeOrd(group, options);
           ord.classes.push(className);
           return ord;
         } else {
           return makeSpan(["mspace", className], [mathsym(group.text, group.mode, options)], options);
         }
-      } else if (cssSpace.hasOwnProperty(group.text)) {
-        return makeSpan(["mspace", cssSpace[group.text]], [], options);
+      } else if (cssSpaceClass) {
+        return makeSpan(["mspace", cssSpaceClass], [], options);
       } else {
         throw new ParseError('Unknown type of space "' + group.text + '"');
       }
     },
     mathmlBuilder(group, options) {
       var node;
-      if (regularSpace.hasOwnProperty(group.text)) {
+      if (regularSpace.has(group.text)) {
         node = new MathNode("mtext", [new TextNode("\xA0")]);
-      } else if (cssSpace.hasOwnProperty(group.text)) {
+      } else if (cssSpace.has(group.text)) {
         return new MathNode("mspace");
       } else {
         throw new ParseError('Unknown type of space "' + group.text + '"');
@@ -11659,17 +11340,12 @@
       "\\textup",
       "\\emph"
     ],
-    props: {
-      numArgs: 1,
-      argTypes: ["text"],
-      allowedInArgument: true,
-      allowedInText: true
-    },
+    numArgs: 1,
+    argTypes: ["text"],
+    allowedInArgument: true,
+    allowedInText: true,
     handler(_ref, args) {
-      var {
-        parser,
-        funcName
-      } = _ref;
+      var parser = _ref.parser, funcName = _ref.funcName;
       var body = args[0];
       return {
         type: "text",
@@ -11691,14 +11367,10 @@
   defineFunction({
     type: "underline",
     names: ["\\underline"],
-    props: {
-      numArgs: 1,
-      allowedInText: true
-    },
+    numArgs: 1,
+    allowedInText: true,
     handler(_ref, args) {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       return {
         type: "underline",
         mode: parser.mode,
@@ -11726,7 +11398,7 @@
           elem: innerGroup
         }]
       });
-      return makeSpan(["mord", "underline"], [vlist], options);
+      return makeSpan(["mord", "katex-underline"], [vlist], options);
     },
     mathmlBuilder(group, options) {
       var operator = new MathNode("mo", [new TextNode("\u203E")]);
@@ -11739,16 +11411,12 @@
   defineFunction({
     type: "vcenter",
     names: ["\\vcenter"],
-    props: {
-      numArgs: 1,
-      argTypes: ["original"],
-      // In LaTeX, \vcenter can act only on a box.
-      allowedInText: false
-    },
+    numArgs: 1,
+    argTypes: ["original"],
+    // In LaTeX, \vcenter can act only on a box.
+    allowedInText: false,
     handler(_ref, args) {
-      var {
-        parser
-      } = _ref;
+      var parser = _ref.parser;
       return {
         type: "vcenter",
         mode: parser.mode,
@@ -11776,10 +11444,8 @@
   defineFunction({
     type: "verb",
     names: ["\\verb"],
-    props: {
-      numArgs: 0,
-      allowedInText: true
-    },
+    numArgs: 0,
+    allowedInText: true,
     handler(context, args, optArgs) {
       throw new ParseError("\\verb ended by end of line instead of matching delimiter");
     },
@@ -11858,7 +11524,12 @@
         var nlIndex = input.indexOf("\n", this.tokenRegex.lastIndex);
         if (nlIndex === -1) {
           this.tokenRegex.lastIndex = input.length;
-          this.settings.reportNonstrict("commentAtEnd", "% comment has no terminating newline; LaTeX would fail because of commenting the end of math mode (e.g. $)");
+          handleStrict({
+            strict: this.settings.strict,
+            errorCode: "commentAtEnd",
+            errorMsg: "% comment has no terminating newline; LaTeX would fail because of commenting the end of math mode (e.g. $)",
+            report: true
+          });
         } else {
           this.tokenRegex.lastIndex = nlIndex + 1;
         }
@@ -11902,13 +11573,11 @@
         throw new ParseError("Unbalanced namespace destruction: attempt to pop global namespace; please report this as a bug");
       }
       var undefs = this.undefStack.pop();
-      for (var undef in undefs) {
-        if (undefs.hasOwnProperty(undef)) {
-          if (undefs[undef] == null) {
-            delete this.current[undef];
-          } else {
-            this.current[undef] = undefs[undef];
-          }
+      for (var key of Object.keys(undefs)) {
+        if (undefs[key] === void 0) {
+          delete this.current[key];
+        } else {
+          this.current[key] = undefs[key];
         }
       }
     }
@@ -11926,7 +11595,7 @@
      * `get(name) != null`.
      */
     has(name) {
-      return this.current.hasOwnProperty(name) || this.builtins.hasOwnProperty(name);
+      return Object.prototype.hasOwnProperty.call(this.current, name) || Object.prototype.hasOwnProperty.call(this.builtins, name);
     }
     /**
      * Get the current value of a name, or `undefined` if there is no value.
@@ -11937,10 +11606,12 @@
      * `if (namespace.has(...))`.
      */
     get(name) {
-      if (this.current.hasOwnProperty(name)) {
+      if (Object.prototype.hasOwnProperty.call(this.current, name)) {
         return this.current[name];
-      } else {
+      } else if (Object.prototype.hasOwnProperty.call(this.builtins, name)) {
         return this.builtins[name];
+      } else {
+        return void 0;
       }
     }
     /**
@@ -11963,8 +11634,8 @@
         }
       } else {
         var top = this.undefStack[this.undefStack.length - 1];
-        if (top && !top.hasOwnProperty(name)) {
-          top[name] = this.current[name];
+        if (top && !Object.prototype.hasOwnProperty.call(top, name)) {
+          top[name] = Object.prototype.hasOwnProperty.call(this.current, name) ? this.current[name] : void 0;
         }
       }
       if (value == null) {
@@ -12456,6 +12127,8 @@
   defineMacro("\u27E7", "\\rrbracket");
   defineMacro("\\lBrace", "\\html@mathml{\\mathopen{\\{\\mkern-3.2mu[}}{\\mathopen{\\char`\u2983}}");
   defineMacro("\\rBrace", "\\html@mathml{\\mathclose{]\\mkern-3.2mu\\}}}{\\mathclose{\\char`\u2984}}");
+  defineMacro("\u21A4", "\\mapsfrom");
+  defineMacro("\\mapsfrom", "\\html@mathml{\\mathrel{\\mathreflectbox{\\mapsto}}}{\\mathrel{\\char`\u21A4}}");
   defineMacro("\u2983", "\\lBrace");
   defineMacro("\u2984", "\\rBrace");
   defineMacro("\\minuso", "\\mathbin{\\html@mathml{{\\mathrlap{\\mathchoice{\\kern{0.145em}}{\\kern{0.145em}}{\\kern{0.1015em}}{\\kern{0.0725em}}\\circ}{-}}}{\\char`\u29B5}}");
@@ -12739,16 +12412,14 @@
           return null;
         }
         start = this.popToken();
-        ({
-          tokens,
-          end
-        } = this.consumeArg(["]"]));
+        var _this$consumeArg = this.consumeArg(["]"]);
+        tokens = _this$consumeArg.tokens;
+        end = _this$consumeArg.end;
       } else {
-        ({
-          tokens,
-          start,
-          end
-        } = this.consumeArg());
+        var _this$consumeArg2 = this.consumeArg();
+        tokens = _this$consumeArg2.tokens;
+        start = _this$consumeArg2.start;
+        end = _this$consumeArg2.end;
       }
       this.pushToken(new Token("EOF", end.loc));
       this.pushTokens(tokens);
@@ -13017,14 +12688,17 @@
      * `implicitCommands`.
      */
     isDefined(name) {
-      return this.macros.has(name) || functions.hasOwnProperty(name) || symbols.math.hasOwnProperty(name) || symbols.text.hasOwnProperty(name) || implicitCommands.hasOwnProperty(name);
+      return this.macros.has(name) || Object.prototype.hasOwnProperty.call(functions, name) || Object.prototype.hasOwnProperty.call(symbols.math, name) || Object.prototype.hasOwnProperty.call(symbols.text, name) || Object.prototype.hasOwnProperty.call(implicitCommands, name);
     }
     /**
      * Determine whether a command is expandable.
      */
     isExpandable(name) {
       var macro = this.macros.get(name);
-      return macro != null ? typeof macro === "string" || typeof macro === "function" || !macro.unexpandable : functions.hasOwnProperty(name) && !functions[name].primitive;
+      if (macro != null) {
+        return typeof macro === "string" || typeof macro === "function" || !macro.unexpandable;
+      }
+      return Object.prototype.hasOwnProperty.call(functions, name) && !functions[name].primitive;
     }
   };
   var unicodeSubRegEx = /^[₊₋₌₍₎₀₁₂₃₄₅₆₇₈₉ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓᵦᵧᵨᵩᵪ]/;
@@ -13769,8 +13443,7 @@
         var lex = this.fetch();
         if (lex.text === "\\limits" || lex.text === "\\nolimits") {
           if (base && base.type === "op") {
-            var limits = lex.text === "\\limits";
-            base.limits = limits;
+            base.limits = lex.text === "\\limits";
             base.alwaysHandleSupSub = true;
           } else if (base && base.type === "operatorname") {
             if (base.alwaysHandleSupSub) {
@@ -13847,12 +13520,26 @@
           break;
         }
       }
-      if (superscript || subscript) {
+      if (superscript && subscript) {
         return {
           type: "supsub",
           mode: this.mode,
           base,
           sup: superscript,
+          sub: subscript
+        };
+      } else if (superscript) {
+        return {
+          type: "supsub",
+          mode: this.mode,
+          base,
+          sup: superscript
+        };
+      } else if (subscript) {
+        return {
+          type: "supsub",
+          mode: this.mode,
+          base,
           sub: subscript
         };
       } else {
@@ -13877,10 +13564,7 @@
       } else if (this.mode === "math" && funcData.allowedInMath === false) {
         throw new ParseError("Can't use function '" + func + "' in math mode", token);
       }
-      var {
-        args,
-        optArgs
-      } = this.parseArguments(func, funcData);
+      var _this$parseArguments = this.parseArguments(func, funcData), args = _this$parseArguments.args, optArgs = _this$parseArguments.optArgs;
       return this.callFunction(func, args, optArgs, token, breakOnTokenText);
     }
     /**
@@ -13904,7 +13588,9 @@
      * Parses the arguments of a function or environment
      */
     parseArguments(func, funcData) {
-      var totalArgs = funcData.numArgs + funcData.numOptionalArgs;
+      var _funcData$numOptional;
+      var numOptionalArgs = (_funcData$numOptional = funcData.numOptionalArgs) != null ? _funcData$numOptional : 0;
+      var totalArgs = funcData.numArgs + numOptionalArgs;
       if (totalArgs === 0) {
         return {
           args: [],
@@ -13914,8 +13600,9 @@
       var args = [];
       var optArgs = [];
       for (var i2 = 0; i2 < totalArgs; i2++) {
-        var argType = funcData.argTypes && funcData.argTypes[i2];
-        var isOptional = i2 < funcData.numOptionalArgs;
+        var _funcData$argTypes;
+        var argType = (_funcData$argTypes = funcData.argTypes) == null ? void 0 : _funcData$argTypes[i2];
+        var isOptional = i2 < numOptionalArgs;
         if ("primitive" in funcData && funcData.primitive && argType == null || // \sqrt expands into primitive if optional argument doesn't exist
         funcData.type === "sqrt" && i2 === 1 && optArgs[0] == null) {
           argType = "primitive";
@@ -13960,7 +13647,11 @@
           } : null;
         }
         case "raw": {
-          var token = this.parseStringGroup("raw", optional);
+          this.gullet.consumeSpaces();
+          var percentCatcode = this.gullet.lexer.catcodes["%"];
+          this.gullet.lexer.setCatcode("%", 12);
+          var token = this.parseStringGroup(optional);
+          this.gullet.lexer.setCatcode("%", percentCatcode);
           return token != null ? {
             type: "raw",
             mode: "text",
@@ -13978,7 +13669,6 @@
           return _group2;
         }
         case "original":
-        case null:
         case void 0:
           return this.parseArgumentGroup(optional);
         default:
@@ -13997,7 +13687,7 @@
      * Parses a group, essentially returning the string formed by the
      * brace-enclosed tokens plus some position information.
      */
-    parseStringGroup(modeName, optional) {
+    parseStringGroup(optional) {
       var argToken = this.gullet.scanArgument(optional);
       if (argToken == null) {
         return null;
@@ -14036,7 +13726,7 @@
      * Parses a color description.
      */
     parseColorGroup(optional) {
-      var res = this.parseStringGroup("color", optional);
+      var res = this.parseStringGroup(optional);
       if (res == null) {
         return null;
       }
@@ -14064,7 +13754,7 @@
       if (!optional && this.gullet.future().text !== "{") {
         res = this.parseRegexGroup(/^[-+]? *(?:$|\d+|\d+\.\d*|\.\d*) *[a-z]{0,2} *$/, "size");
       } else {
-        res = this.parseStringGroup("size", optional);
+        res = this.parseStringGroup(optional);
       }
       if (!res) {
         return null;
@@ -14097,11 +13787,13 @@
      * and setting the catcode of % as an active character (as in \hyperref).
      */
     parseUrlGroup(optional) {
+      var percentCatcode = this.gullet.lexer.catcodes["%"];
+      var tildeCatcode = this.gullet.lexer.catcodes["~"];
       this.gullet.lexer.setCatcode("%", 13);
       this.gullet.lexer.setCatcode("~", 12);
-      var res = this.parseStringGroup("url", optional);
-      this.gullet.lexer.setCatcode("%", 14);
-      this.gullet.lexer.setCatcode("~", 13);
+      var res = this.parseStringGroup(optional);
+      this.gullet.lexer.setCatcode("%", percentCatcode);
+      this.gullet.lexer.setCatcode("~", tildeCatcode);
       if (res == null) {
         return null;
       }
@@ -14170,7 +13862,7 @@
         };
       } else {
         result = this.parseFunction(breakOnTokenText, name) || this.parseSymbol();
-        if (result == null && text2[0] === "\\" && !implicitCommands.hasOwnProperty(text2)) {
+        if (result == null && text2[0] === "\\" && !Object.prototype.hasOwnProperty.call(implicitCommands, text2)) {
           if (this.settings.throwOnError) {
             throw new ParseError("Undefined control sequence: " + text2, firstToken);
           }
@@ -14256,9 +13948,15 @@
           star
         };
       }
-      if (unicodeSymbols.hasOwnProperty(text2[0]) && !symbols[this.mode][text2[0]]) {
+      if (Object.prototype.hasOwnProperty.call(unicodeSymbols, text2[0]) && !symbols[this.mode][text2[0]]) {
         if (this.settings.strict && this.mode === "math") {
-          this.settings.reportNonstrict("unicodeTextInMathMode", 'Accented Unicode text character "' + text2[0] + '" used in math mode', nucleus);
+          handleStrict({
+            strict: this.settings.strict,
+            errorCode: "unicodeTextInMathMode",
+            errorMsg: 'Accented Unicode text character "' + text2[0] + '" used in math mode',
+            report: true,
+            token: nucleus
+          });
         }
         text2 = unicodeSymbols[text2[0]] + text2.slice(1);
       }
@@ -14274,7 +13972,13 @@
       var symbol;
       if (symbols[this.mode][text2]) {
         if (this.settings.strict && this.mode === "math" && extraLatin.includes(text2)) {
-          this.settings.reportNonstrict("unicodeTextInMathMode", 'Latin-1/Unicode text character "' + text2[0] + '" used in math mode', nucleus);
+          handleStrict({
+            strict: this.settings.strict,
+            errorCode: "unicodeTextInMathMode",
+            errorMsg: 'Latin-1/Unicode text character "' + text2[0] + '" used in math mode',
+            report: true,
+            token: nucleus
+          });
         }
         var group = symbols[this.mode][text2].group;
         var loc = SourceLocation.range(nucleus);
@@ -14299,9 +14003,21 @@
       } else if (text2.charCodeAt(0) >= 128) {
         if (this.settings.strict) {
           if (!supportedCodepoint(text2.charCodeAt(0))) {
-            this.settings.reportNonstrict("unknownSymbol", 'Unrecognized Unicode character "' + text2[0] + '"' + (" (" + text2.charCodeAt(0) + ")"), nucleus);
+            handleStrict({
+              strict: this.settings.strict,
+              errorCode: "unknownSymbol",
+              errorMsg: 'Unrecognized Unicode character "' + text2[0] + '"' + (" (" + text2.charCodeAt(0) + ")"),
+              report: true,
+              token: nucleus
+            });
           } else if (this.mode === "math") {
-            this.settings.reportNonstrict("unicodeTextInMathMode", 'Unicode text character "' + text2[0] + '" used in math mode', nucleus);
+            handleStrict({
+              strict: this.settings.strict,
+              errorCode: "unicodeTextInMathMode",
+              errorMsg: 'Unicode text character "' + text2[0] + '" used in math mode',
+              report: true,
+              token: nucleus
+            });
           }
         }
         symbol = {
@@ -14404,12 +14120,12 @@
     var settings = new Settings(options);
     try {
       var tree = parseTree(expression, settings);
-      return buildHTMLTree(tree, expression, settings);
+      return buildHTMLTree(tree, settings);
     } catch (error) {
       return renderError(error, expression, settings);
     }
   };
-  var version = "0.16.46";
+  var version = "0.19.1";
   var __domTree = {
     Span,
     Anchor,
@@ -14498,7 +14214,7 @@
   };
 
   // node_modules/katex/dist/katex.min.css
-  var katex_min_default = '@font-face{font-display:block;font-family:KaTeX_AMS;font-style:normal;font-weight:400;src:url(fonts/KaTeX_AMS-Regular.woff2) format("woff2"),url(fonts/KaTeX_AMS-Regular.woff) format("woff"),url(fonts/KaTeX_AMS-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Caligraphic;font-style:normal;font-weight:700;src:url(fonts/KaTeX_Caligraphic-Bold.woff2) format("woff2"),url(fonts/KaTeX_Caligraphic-Bold.woff) format("woff"),url(fonts/KaTeX_Caligraphic-Bold.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Caligraphic;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Caligraphic-Regular.woff2) format("woff2"),url(fonts/KaTeX_Caligraphic-Regular.woff) format("woff"),url(fonts/KaTeX_Caligraphic-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Fraktur;font-style:normal;font-weight:700;src:url(fonts/KaTeX_Fraktur-Bold.woff2) format("woff2"),url(fonts/KaTeX_Fraktur-Bold.woff) format("woff"),url(fonts/KaTeX_Fraktur-Bold.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Fraktur;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Fraktur-Regular.woff2) format("woff2"),url(fonts/KaTeX_Fraktur-Regular.woff) format("woff"),url(fonts/KaTeX_Fraktur-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Main;font-style:normal;font-weight:700;src:url(fonts/KaTeX_Main-Bold.woff2) format("woff2"),url(fonts/KaTeX_Main-Bold.woff) format("woff"),url(fonts/KaTeX_Main-Bold.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Main;font-style:italic;font-weight:700;src:url(fonts/KaTeX_Main-BoldItalic.woff2) format("woff2"),url(fonts/KaTeX_Main-BoldItalic.woff) format("woff"),url(fonts/KaTeX_Main-BoldItalic.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Main;font-style:italic;font-weight:400;src:url(fonts/KaTeX_Main-Italic.woff2) format("woff2"),url(fonts/KaTeX_Main-Italic.woff) format("woff"),url(fonts/KaTeX_Main-Italic.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Main;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Main-Regular.woff2) format("woff2"),url(fonts/KaTeX_Main-Regular.woff) format("woff"),url(fonts/KaTeX_Main-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Math;font-style:italic;font-weight:700;src:url(fonts/KaTeX_Math-BoldItalic.woff2) format("woff2"),url(fonts/KaTeX_Math-BoldItalic.woff) format("woff"),url(fonts/KaTeX_Math-BoldItalic.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Math;font-style:italic;font-weight:400;src:url(fonts/KaTeX_Math-Italic.woff2) format("woff2"),url(fonts/KaTeX_Math-Italic.woff) format("woff"),url(fonts/KaTeX_Math-Italic.ttf) format("truetype")}@font-face{font-display:block;font-family:"KaTeX_SansSerif";font-style:normal;font-weight:700;src:url(fonts/KaTeX_SansSerif-Bold.woff2) format("woff2"),url(fonts/KaTeX_SansSerif-Bold.woff) format("woff"),url(fonts/KaTeX_SansSerif-Bold.ttf) format("truetype")}@font-face{font-display:block;font-family:"KaTeX_SansSerif";font-style:italic;font-weight:400;src:url(fonts/KaTeX_SansSerif-Italic.woff2) format("woff2"),url(fonts/KaTeX_SansSerif-Italic.woff) format("woff"),url(fonts/KaTeX_SansSerif-Italic.ttf) format("truetype")}@font-face{font-display:block;font-family:"KaTeX_SansSerif";font-style:normal;font-weight:400;src:url(fonts/KaTeX_SansSerif-Regular.woff2) format("woff2"),url(fonts/KaTeX_SansSerif-Regular.woff) format("woff"),url(fonts/KaTeX_SansSerif-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Script;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Script-Regular.woff2) format("woff2"),url(fonts/KaTeX_Script-Regular.woff) format("woff"),url(fonts/KaTeX_Script-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Size1;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Size1-Regular.woff2) format("woff2"),url(fonts/KaTeX_Size1-Regular.woff) format("woff"),url(fonts/KaTeX_Size1-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Size2;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Size2-Regular.woff2) format("woff2"),url(fonts/KaTeX_Size2-Regular.woff) format("woff"),url(fonts/KaTeX_Size2-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Size3;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Size3-Regular.woff2) format("woff2"),url(fonts/KaTeX_Size3-Regular.woff) format("woff"),url(fonts/KaTeX_Size3-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Size4;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Size4-Regular.woff2) format("woff2"),url(fonts/KaTeX_Size4-Regular.woff) format("woff"),url(fonts/KaTeX_Size4-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Typewriter;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Typewriter-Regular.woff2) format("woff2"),url(fonts/KaTeX_Typewriter-Regular.woff) format("woff"),url(fonts/KaTeX_Typewriter-Regular.ttf) format("truetype")}.katex{font:normal 1.21em KaTeX_Main,Times New Roman,serif;line-height:1.2;position:relative;text-indent:0;text-rendering:auto}.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}.katex .katex-version:after{content:"0.16.46"}.katex .katex-mathml{border:0;-webkit-clip-path:inset(50%);clip-path:inset(50%);height:1px;overflow:hidden;padding:0;position:absolute;width:1px}.katex .katex-html>.newline{display:block}.katex .base{position:relative;white-space:nowrap;width:-webkit-min-content;width:-moz-min-content;width:min-content}.katex .base,.katex .strut{display:inline-block}.katex .textbf{font-weight:700}.katex .textit{font-style:italic}.katex .textrm{font-family:KaTeX_Main}.katex .textsf{font-family:KaTeX_SansSerif}.katex .texttt{font-family:KaTeX_Typewriter}.katex .mathnormal{font-family:KaTeX_Math;font-style:italic}.katex .mathit{font-family:KaTeX_Main;font-style:italic}.katex .mathrm{font-style:normal}.katex .mathbf{font-family:KaTeX_Main;font-weight:700}.katex .boldsymbol{font-family:KaTeX_Math;font-style:italic;font-weight:700}.katex .amsrm,.katex .mathbb,.katex .textbb{font-family:KaTeX_AMS}.katex .mathcal{font-family:KaTeX_Caligraphic}.katex .mathfrak,.katex .textfrak{font-family:KaTeX_Fraktur}.katex .mathboldfrak,.katex .textboldfrak{font-family:KaTeX_Fraktur;font-weight:700}.katex .mathtt{font-family:KaTeX_Typewriter}.katex .mathscr,.katex .textscr{font-family:KaTeX_Script}.katex .mathsf,.katex .textsf{font-family:KaTeX_SansSerif}.katex .mathboldsf,.katex .textboldsf{font-family:KaTeX_SansSerif;font-weight:700}.katex .mathitsf,.katex .mathsfit,.katex .textitsf{font-family:KaTeX_SansSerif;font-style:italic}.katex .mainrm{font-family:KaTeX_Main;font-style:normal}.katex .vlist-t{border-collapse:collapse;display:inline-table;table-layout:fixed}.katex .vlist-r{display:table-row}.katex .vlist{display:table-cell;position:relative;vertical-align:bottom}.katex .vlist>span{display:block;height:0;position:relative}.katex .vlist>span>span{display:inline-block}.katex .vlist>span>.pstrut{overflow:hidden;width:0}.katex .vlist-t2{margin-right:-2px}.katex .vlist-s{display:table-cell;font-size:1px;min-width:2px;vertical-align:bottom;width:2px}.katex .vbox{align-items:baseline;display:inline-flex;flex-direction:column}.katex .hbox{width:100%}.katex .hbox,.katex .thinbox{display:inline-flex;flex-direction:row}.katex .thinbox{max-width:0;width:0}.katex .msupsub{text-align:left}.katex .mfrac>span>span{text-align:center}.katex .mfrac .frac-line{border-bottom-style:solid;display:inline-block;width:100%}.katex .hdashline,.katex .hline,.katex .mfrac .frac-line,.katex .overline .overline-line,.katex .rule,.katex .underline .underline-line{min-height:1px}.katex .mspace{display:inline-block}.katex .smash{display:inline;line-height:0}.katex .clap,.katex .llap,.katex .rlap{position:relative;width:0}.katex .clap>.inner,.katex .llap>.inner,.katex .rlap>.inner{position:absolute}.katex .clap>.fix,.katex .llap>.fix,.katex .rlap>.fix{display:inline-block}.katex .llap>.inner{right:0}.katex .clap>.inner,.katex .rlap>.inner{left:0}.katex .clap>.inner>span{margin-left:-50%;margin-right:50%}.katex .rule{border:0 solid;display:inline-block;position:relative}.katex .hline,.katex .overline .overline-line,.katex .underline .underline-line{border-bottom-style:solid;display:inline-block;width:100%}.katex .hdashline{border-bottom-style:dashed;display:inline-block;width:100%}.katex .sqrt>.root{margin-left:.2777777778em;margin-right:-.5555555556em}.katex .fontsize-ensurer.reset-size1.size1,.katex .sizing.reset-size1.size1{font-size:1em}.katex .fontsize-ensurer.reset-size1.size2,.katex .sizing.reset-size1.size2{font-size:1.2em}.katex .fontsize-ensurer.reset-size1.size3,.katex .sizing.reset-size1.size3{font-size:1.4em}.katex .fontsize-ensurer.reset-size1.size4,.katex .sizing.reset-size1.size4{font-size:1.6em}.katex .fontsize-ensurer.reset-size1.size5,.katex .sizing.reset-size1.size5{font-size:1.8em}.katex .fontsize-ensurer.reset-size1.size6,.katex .sizing.reset-size1.size6{font-size:2em}.katex .fontsize-ensurer.reset-size1.size7,.katex .sizing.reset-size1.size7{font-size:2.4em}.katex .fontsize-ensurer.reset-size1.size8,.katex .sizing.reset-size1.size8{font-size:2.88em}.katex .fontsize-ensurer.reset-size1.size9,.katex .sizing.reset-size1.size9{font-size:3.456em}.katex .fontsize-ensurer.reset-size1.size10,.katex .sizing.reset-size1.size10{font-size:4.148em}.katex .fontsize-ensurer.reset-size1.size11,.katex .sizing.reset-size1.size11{font-size:4.976em}.katex .fontsize-ensurer.reset-size2.size1,.katex .sizing.reset-size2.size1{font-size:.8333333333em}.katex .fontsize-ensurer.reset-size2.size2,.katex .sizing.reset-size2.size2{font-size:1em}.katex .fontsize-ensurer.reset-size2.size3,.katex .sizing.reset-size2.size3{font-size:1.1666666667em}.katex .fontsize-ensurer.reset-size2.size4,.katex .sizing.reset-size2.size4{font-size:1.3333333333em}.katex .fontsize-ensurer.reset-size2.size5,.katex .sizing.reset-size2.size5{font-size:1.5em}.katex .fontsize-ensurer.reset-size2.size6,.katex .sizing.reset-size2.size6{font-size:1.6666666667em}.katex .fontsize-ensurer.reset-size2.size7,.katex .sizing.reset-size2.size7{font-size:2em}.katex .fontsize-ensurer.reset-size2.size8,.katex .sizing.reset-size2.size8{font-size:2.4em}.katex .fontsize-ensurer.reset-size2.size9,.katex .sizing.reset-size2.size9{font-size:2.88em}.katex .fontsize-ensurer.reset-size2.size10,.katex .sizing.reset-size2.size10{font-size:3.4566666667em}.katex .fontsize-ensurer.reset-size2.size11,.katex .sizing.reset-size2.size11{font-size:4.1466666667em}.katex .fontsize-ensurer.reset-size3.size1,.katex .sizing.reset-size3.size1{font-size:.7142857143em}.katex .fontsize-ensurer.reset-size3.size2,.katex .sizing.reset-size3.size2{font-size:.8571428571em}.katex .fontsize-ensurer.reset-size3.size3,.katex .sizing.reset-size3.size3{font-size:1em}.katex .fontsize-ensurer.reset-size3.size4,.katex .sizing.reset-size3.size4{font-size:1.1428571429em}.katex .fontsize-ensurer.reset-size3.size5,.katex .sizing.reset-size3.size5{font-size:1.2857142857em}.katex .fontsize-ensurer.reset-size3.size6,.katex .sizing.reset-size3.size6{font-size:1.4285714286em}.katex .fontsize-ensurer.reset-size3.size7,.katex .sizing.reset-size3.size7{font-size:1.7142857143em}.katex .fontsize-ensurer.reset-size3.size8,.katex .sizing.reset-size3.size8{font-size:2.0571428571em}.katex .fontsize-ensurer.reset-size3.size9,.katex .sizing.reset-size3.size9{font-size:2.4685714286em}.katex .fontsize-ensurer.reset-size3.size10,.katex .sizing.reset-size3.size10{font-size:2.9628571429em}.katex .fontsize-ensurer.reset-size3.size11,.katex .sizing.reset-size3.size11{font-size:3.5542857143em}.katex .fontsize-ensurer.reset-size4.size1,.katex .sizing.reset-size4.size1{font-size:.625em}.katex .fontsize-ensurer.reset-size4.size2,.katex .sizing.reset-size4.size2{font-size:.75em}.katex .fontsize-ensurer.reset-size4.size3,.katex .sizing.reset-size4.size3{font-size:.875em}.katex .fontsize-ensurer.reset-size4.size4,.katex .sizing.reset-size4.size4{font-size:1em}.katex .fontsize-ensurer.reset-size4.size5,.katex .sizing.reset-size4.size5{font-size:1.125em}.katex .fontsize-ensurer.reset-size4.size6,.katex .sizing.reset-size4.size6{font-size:1.25em}.katex .fontsize-ensurer.reset-size4.size7,.katex .sizing.reset-size4.size7{font-size:1.5em}.katex .fontsize-ensurer.reset-size4.size8,.katex .sizing.reset-size4.size8{font-size:1.8em}.katex .fontsize-ensurer.reset-size4.size9,.katex .sizing.reset-size4.size9{font-size:2.16em}.katex .fontsize-ensurer.reset-size4.size10,.katex .sizing.reset-size4.size10{font-size:2.5925em}.katex .fontsize-ensurer.reset-size4.size11,.katex .sizing.reset-size4.size11{font-size:3.11em}.katex .fontsize-ensurer.reset-size5.size1,.katex .sizing.reset-size5.size1{font-size:.5555555556em}.katex .fontsize-ensurer.reset-size5.size2,.katex .sizing.reset-size5.size2{font-size:.6666666667em}.katex .fontsize-ensurer.reset-size5.size3,.katex .sizing.reset-size5.size3{font-size:.7777777778em}.katex .fontsize-ensurer.reset-size5.size4,.katex .sizing.reset-size5.size4{font-size:.8888888889em}.katex .fontsize-ensurer.reset-size5.size5,.katex .sizing.reset-size5.size5{font-size:1em}.katex .fontsize-ensurer.reset-size5.size6,.katex .sizing.reset-size5.size6{font-size:1.1111111111em}.katex .fontsize-ensurer.reset-size5.size7,.katex .sizing.reset-size5.size7{font-size:1.3333333333em}.katex .fontsize-ensurer.reset-size5.size8,.katex .sizing.reset-size5.size8{font-size:1.6em}.katex .fontsize-ensurer.reset-size5.size9,.katex .sizing.reset-size5.size9{font-size:1.92em}.katex .fontsize-ensurer.reset-size5.size10,.katex .sizing.reset-size5.size10{font-size:2.3044444444em}.katex .fontsize-ensurer.reset-size5.size11,.katex .sizing.reset-size5.size11{font-size:2.7644444444em}.katex .fontsize-ensurer.reset-size6.size1,.katex .sizing.reset-size6.size1{font-size:.5em}.katex .fontsize-ensurer.reset-size6.size2,.katex .sizing.reset-size6.size2{font-size:.6em}.katex .fontsize-ensurer.reset-size6.size3,.katex .sizing.reset-size6.size3{font-size:.7em}.katex .fontsize-ensurer.reset-size6.size4,.katex .sizing.reset-size6.size4{font-size:.8em}.katex .fontsize-ensurer.reset-size6.size5,.katex .sizing.reset-size6.size5{font-size:.9em}.katex .fontsize-ensurer.reset-size6.size6,.katex .sizing.reset-size6.size6{font-size:1em}.katex .fontsize-ensurer.reset-size6.size7,.katex .sizing.reset-size6.size7{font-size:1.2em}.katex .fontsize-ensurer.reset-size6.size8,.katex .sizing.reset-size6.size8{font-size:1.44em}.katex .fontsize-ensurer.reset-size6.size9,.katex .sizing.reset-size6.size9{font-size:1.728em}.katex .fontsize-ensurer.reset-size6.size10,.katex .sizing.reset-size6.size10{font-size:2.074em}.katex .fontsize-ensurer.reset-size6.size11,.katex .sizing.reset-size6.size11{font-size:2.488em}.katex .fontsize-ensurer.reset-size7.size1,.katex .sizing.reset-size7.size1{font-size:.4166666667em}.katex .fontsize-ensurer.reset-size7.size2,.katex .sizing.reset-size7.size2{font-size:.5em}.katex .fontsize-ensurer.reset-size7.size3,.katex .sizing.reset-size7.size3{font-size:.5833333333em}.katex .fontsize-ensurer.reset-size7.size4,.katex .sizing.reset-size7.size4{font-size:.6666666667em}.katex .fontsize-ensurer.reset-size7.size5,.katex .sizing.reset-size7.size5{font-size:.75em}.katex .fontsize-ensurer.reset-size7.size6,.katex .sizing.reset-size7.size6{font-size:.8333333333em}.katex .fontsize-ensurer.reset-size7.size7,.katex .sizing.reset-size7.size7{font-size:1em}.katex .fontsize-ensurer.reset-size7.size8,.katex .sizing.reset-size7.size8{font-size:1.2em}.katex .fontsize-ensurer.reset-size7.size9,.katex .sizing.reset-size7.size9{font-size:1.44em}.katex .fontsize-ensurer.reset-size7.size10,.katex .sizing.reset-size7.size10{font-size:1.7283333333em}.katex .fontsize-ensurer.reset-size7.size11,.katex .sizing.reset-size7.size11{font-size:2.0733333333em}.katex .fontsize-ensurer.reset-size8.size1,.katex .sizing.reset-size8.size1{font-size:.3472222222em}.katex .fontsize-ensurer.reset-size8.size2,.katex .sizing.reset-size8.size2{font-size:.4166666667em}.katex .fontsize-ensurer.reset-size8.size3,.katex .sizing.reset-size8.size3{font-size:.4861111111em}.katex .fontsize-ensurer.reset-size8.size4,.katex .sizing.reset-size8.size4{font-size:.5555555556em}.katex .fontsize-ensurer.reset-size8.size5,.katex .sizing.reset-size8.size5{font-size:.625em}.katex .fontsize-ensurer.reset-size8.size6,.katex .sizing.reset-size8.size6{font-size:.6944444444em}.katex .fontsize-ensurer.reset-size8.size7,.katex .sizing.reset-size8.size7{font-size:.8333333333em}.katex .fontsize-ensurer.reset-size8.size8,.katex .sizing.reset-size8.size8{font-size:1em}.katex .fontsize-ensurer.reset-size8.size9,.katex .sizing.reset-size8.size9{font-size:1.2em}.katex .fontsize-ensurer.reset-size8.size10,.katex .sizing.reset-size8.size10{font-size:1.4402777778em}.katex .fontsize-ensurer.reset-size8.size11,.katex .sizing.reset-size8.size11{font-size:1.7277777778em}.katex .fontsize-ensurer.reset-size9.size1,.katex .sizing.reset-size9.size1{font-size:.2893518519em}.katex .fontsize-ensurer.reset-size9.size2,.katex .sizing.reset-size9.size2{font-size:.3472222222em}.katex .fontsize-ensurer.reset-size9.size3,.katex .sizing.reset-size9.size3{font-size:.4050925926em}.katex .fontsize-ensurer.reset-size9.size4,.katex .sizing.reset-size9.size4{font-size:.462962963em}.katex .fontsize-ensurer.reset-size9.size5,.katex .sizing.reset-size9.size5{font-size:.5208333333em}.katex .fontsize-ensurer.reset-size9.size6,.katex .sizing.reset-size9.size6{font-size:.5787037037em}.katex .fontsize-ensurer.reset-size9.size7,.katex .sizing.reset-size9.size7{font-size:.6944444444em}.katex .fontsize-ensurer.reset-size9.size8,.katex .sizing.reset-size9.size8{font-size:.8333333333em}.katex .fontsize-ensurer.reset-size9.size9,.katex .sizing.reset-size9.size9{font-size:1em}.katex .fontsize-ensurer.reset-size9.size10,.katex .sizing.reset-size9.size10{font-size:1.2002314815em}.katex .fontsize-ensurer.reset-size9.size11,.katex .sizing.reset-size9.size11{font-size:1.4398148148em}.katex .fontsize-ensurer.reset-size10.size1,.katex .sizing.reset-size10.size1{font-size:.2410800386em}.katex .fontsize-ensurer.reset-size10.size2,.katex .sizing.reset-size10.size2{font-size:.2892960463em}.katex .fontsize-ensurer.reset-size10.size3,.katex .sizing.reset-size10.size3{font-size:.337512054em}.katex .fontsize-ensurer.reset-size10.size4,.katex .sizing.reset-size10.size4{font-size:.3857280617em}.katex .fontsize-ensurer.reset-size10.size5,.katex .sizing.reset-size10.size5{font-size:.4339440694em}.katex .fontsize-ensurer.reset-size10.size6,.katex .sizing.reset-size10.size6{font-size:.4821600771em}.katex .fontsize-ensurer.reset-size10.size7,.katex .sizing.reset-size10.size7{font-size:.5785920926em}.katex .fontsize-ensurer.reset-size10.size8,.katex .sizing.reset-size10.size8{font-size:.6943105111em}.katex .fontsize-ensurer.reset-size10.size9,.katex .sizing.reset-size10.size9{font-size:.8331726133em}.katex .fontsize-ensurer.reset-size10.size10,.katex .sizing.reset-size10.size10{font-size:1em}.katex .fontsize-ensurer.reset-size10.size11,.katex .sizing.reset-size10.size11{font-size:1.1996142719em}.katex .fontsize-ensurer.reset-size11.size1,.katex .sizing.reset-size11.size1{font-size:.2009646302em}.katex .fontsize-ensurer.reset-size11.size2,.katex .sizing.reset-size11.size2{font-size:.2411575563em}.katex .fontsize-ensurer.reset-size11.size3,.katex .sizing.reset-size11.size3{font-size:.2813504823em}.katex .fontsize-ensurer.reset-size11.size4,.katex .sizing.reset-size11.size4{font-size:.3215434084em}.katex .fontsize-ensurer.reset-size11.size5,.katex .sizing.reset-size11.size5{font-size:.3617363344em}.katex .fontsize-ensurer.reset-size11.size6,.katex .sizing.reset-size11.size6{font-size:.4019292605em}.katex .fontsize-ensurer.reset-size11.size7,.katex .sizing.reset-size11.size7{font-size:.4823151125em}.katex .fontsize-ensurer.reset-size11.size8,.katex .sizing.reset-size11.size8{font-size:.578778135em}.katex .fontsize-ensurer.reset-size11.size9,.katex .sizing.reset-size11.size9{font-size:.6945337621em}.katex .fontsize-ensurer.reset-size11.size10,.katex .sizing.reset-size11.size10{font-size:.8336012862em}.katex .fontsize-ensurer.reset-size11.size11,.katex .sizing.reset-size11.size11{font-size:1em}.katex .delimsizing.size1{font-family:KaTeX_Size1}.katex .delimsizing.size2{font-family:KaTeX_Size2}.katex .delimsizing.size3{font-family:KaTeX_Size3}.katex .delimsizing.size4{font-family:KaTeX_Size4}.katex .delimsizing.mult .delim-size1>span{font-family:KaTeX_Size1}.katex .delimsizing.mult .delim-size4>span{font-family:KaTeX_Size4}.katex .nulldelimiter{display:inline-block;width:.12em}.katex .delimcenter,.katex .op-symbol{position:relative}.katex .op-symbol.small-op{font-family:KaTeX_Size1}.katex .op-symbol.large-op{font-family:KaTeX_Size2}.katex .accent>.vlist-t,.katex .op-limits>.vlist-t{text-align:center}.katex .accent .accent-body{position:relative}.katex .accent .accent-body:not(.accent-full){width:0}.katex .overlay{display:block}.katex .mtable .vertical-separator{display:inline-block;min-width:1px}.katex .mtable .arraycolsep{display:inline-block}.katex .mtable .col-align-c>.vlist-t{text-align:center}.katex .mtable .col-align-l>.vlist-t{text-align:left}.katex .mtable .col-align-r>.vlist-t{text-align:right}.katex .svg-align{text-align:left}.katex svg{fill:currentColor;stroke:currentColor;display:block;height:inherit;position:absolute;width:100%}.katex svg path{stroke:none}.katex svg{fill-rule:nonzero;fill-opacity:1;stroke-width:1;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1}.katex img{border-style:none;max-height:none;max-width:none;min-height:0;min-width:0}.katex .stretchy{display:block;overflow:hidden;position:relative;width:100%}.katex .stretchy:after,.katex .stretchy:before{content:""}.katex .hide-tail{overflow:hidden;position:relative;width:100%}.katex .halfarrow-left{left:0;overflow:hidden;position:absolute;width:50.2%}.katex .halfarrow-right{overflow:hidden;position:absolute;right:0;width:50.2%}.katex .brace-left{left:0;overflow:hidden;position:absolute;width:25.1%}.katex .brace-center{left:25%;overflow:hidden;position:absolute;width:50%}.katex .brace-right{overflow:hidden;position:absolute;right:0;width:25.1%}.katex .x-arrow-pad{padding:0 .5em}.katex .cd-arrow-pad{padding:0 .55556em 0 .27778em}.katex .mover,.katex .munder,.katex .x-arrow{text-align:center}.katex .boxpad{padding:0 .3em}.katex .fbox,.katex .fcolorbox{border:.04em solid;box-sizing:border-box}.katex .cancel-pad{padding:0 .2em}.katex .cancel-lap{margin-left:-.2em;margin-right:-.2em}.katex .sout{border-bottom-style:solid;border-bottom-width:.08em}.katex .angl{border-right:.049em solid;border-top:.049em solid;box-sizing:border-box;margin-right:.03889em}.katex .anglpad{padding:0 .03889em}.katex .eqn-num:before{content:"(" counter(katexEqnNo) ")";counter-increment:katexEqnNo}.katex .mml-eqn-num:before{content:"(" counter(mmlEqnNo) ")";counter-increment:mmlEqnNo}.katex .mtr-glue{width:50%}.katex .cd-vert-arrow{display:inline-block;position:relative}.katex .cd-label-left{display:inline-block;position:absolute;right:calc(50% + .3em);text-align:left}.katex .cd-label-right{display:inline-block;left:calc(50% + .3em);position:absolute;text-align:right}.katex-display{display:block;margin:1em 0;text-align:center}.katex-display>.katex{display:block;text-align:center;white-space:nowrap}.katex-display>.katex>.katex-html{display:block;position:relative}.katex-display>.katex>.katex-html>.tag{position:absolute;right:0}.katex-display.leqno>.katex>.katex-html>.tag{left:0;right:auto}.katex-display.fleqn>.katex{padding-left:2em;text-align:left}body{counter-reset:katexEqnNo mmlEqnNo}\n';
+  var katex_min_default = '@font-face{font-display:block;font-family:KaTeX_AMS;font-style:normal;font-weight:400;src:url(fonts/KaTeX_AMS-Regular.woff2) format("woff2"),url(fonts/KaTeX_AMS-Regular.woff) format("woff"),url(fonts/KaTeX_AMS-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Caligraphic;font-style:normal;font-weight:700;src:url(fonts/KaTeX_Caligraphic-Bold.woff2) format("woff2"),url(fonts/KaTeX_Caligraphic-Bold.woff) format("woff"),url(fonts/KaTeX_Caligraphic-Bold.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Caligraphic;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Caligraphic-Regular.woff2) format("woff2"),url(fonts/KaTeX_Caligraphic-Regular.woff) format("woff"),url(fonts/KaTeX_Caligraphic-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Fraktur;font-style:normal;font-weight:700;src:url(fonts/KaTeX_Fraktur-Bold.woff2) format("woff2"),url(fonts/KaTeX_Fraktur-Bold.woff) format("woff"),url(fonts/KaTeX_Fraktur-Bold.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Fraktur;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Fraktur-Regular.woff2) format("woff2"),url(fonts/KaTeX_Fraktur-Regular.woff) format("woff"),url(fonts/KaTeX_Fraktur-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Main;font-style:normal;font-weight:700;src:url(fonts/KaTeX_Main-Bold.woff2) format("woff2"),url(fonts/KaTeX_Main-Bold.woff) format("woff"),url(fonts/KaTeX_Main-Bold.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Main;font-style:italic;font-weight:700;src:url(fonts/KaTeX_Main-BoldItalic.woff2) format("woff2"),url(fonts/KaTeX_Main-BoldItalic.woff) format("woff"),url(fonts/KaTeX_Main-BoldItalic.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Main;font-style:italic;font-weight:400;src:url(fonts/KaTeX_Main-Italic.woff2) format("woff2"),url(fonts/KaTeX_Main-Italic.woff) format("woff"),url(fonts/KaTeX_Main-Italic.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Main;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Main-Regular.woff2) format("woff2"),url(fonts/KaTeX_Main-Regular.woff) format("woff"),url(fonts/KaTeX_Main-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Math;font-style:italic;font-weight:700;src:url(fonts/KaTeX_Math-BoldItalic.woff2) format("woff2"),url(fonts/KaTeX_Math-BoldItalic.woff) format("woff"),url(fonts/KaTeX_Math-BoldItalic.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Math;font-style:italic;font-weight:400;src:url(fonts/KaTeX_Math-Italic.woff2) format("woff2"),url(fonts/KaTeX_Math-Italic.woff) format("woff"),url(fonts/KaTeX_Math-Italic.ttf) format("truetype")}@font-face{font-display:block;font-family:"KaTeX_SansSerif";font-style:normal;font-weight:700;src:url(fonts/KaTeX_SansSerif-Bold.woff2) format("woff2"),url(fonts/KaTeX_SansSerif-Bold.woff) format("woff"),url(fonts/KaTeX_SansSerif-Bold.ttf) format("truetype")}@font-face{font-display:block;font-family:"KaTeX_SansSerif";font-style:italic;font-weight:400;src:url(fonts/KaTeX_SansSerif-Italic.woff2) format("woff2"),url(fonts/KaTeX_SansSerif-Italic.woff) format("woff"),url(fonts/KaTeX_SansSerif-Italic.ttf) format("truetype")}@font-face{font-display:block;font-family:"KaTeX_SansSerif";font-style:normal;font-weight:400;src:url(fonts/KaTeX_SansSerif-Regular.woff2) format("woff2"),url(fonts/KaTeX_SansSerif-Regular.woff) format("woff"),url(fonts/KaTeX_SansSerif-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Script;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Script-Regular.woff2) format("woff2"),url(fonts/KaTeX_Script-Regular.woff) format("woff"),url(fonts/KaTeX_Script-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Size1;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Size1-Regular.woff2) format("woff2"),url(fonts/KaTeX_Size1-Regular.woff) format("woff"),url(fonts/KaTeX_Size1-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Size2;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Size2-Regular.woff2) format("woff2"),url(fonts/KaTeX_Size2-Regular.woff) format("woff"),url(fonts/KaTeX_Size2-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Size3;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Size3-Regular.woff2) format("woff2"),url(fonts/KaTeX_Size3-Regular.woff) format("woff"),url(fonts/KaTeX_Size3-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Size4;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Size4-Regular.woff2) format("woff2"),url(fonts/KaTeX_Size4-Regular.woff) format("woff"),url(fonts/KaTeX_Size4-Regular.ttf) format("truetype")}@font-face{font-display:block;font-family:KaTeX_Typewriter;font-style:normal;font-weight:400;src:url(fonts/KaTeX_Typewriter-Regular.woff2) format("woff2"),url(fonts/KaTeX_Typewriter-Regular.woff) format("woff"),url(fonts/KaTeX_Typewriter-Regular.ttf) format("truetype")}.katex{font:normal 1.21em KaTeX_Main,math,Times New Roman,serif;line-height:1.2;position:relative;text-indent:0;text-rendering:auto}.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}.katex .katex-version:after{content:"0.19.1"}.katex .katex-mathml{border:0;-webkit-clip-path:inset(50%);clip-path:inset(50%);height:1px;overflow:hidden;padding:0;position:absolute;width:1px}.katex .katex-html>.katex-newline{display:block}.katex .katex-base{position:relative;white-space:nowrap;width:-webkit-min-content;width:-moz-min-content;width:min-content}.katex .katex-base,.katex .katex-strut{display:inline-block}.katex .textbf{font-weight:700}.katex .textit{font-style:italic}.katex .textrm{font-family:KaTeX_Main}.katex .textsf{font-family:KaTeX_SansSerif}.katex .texttt{font-family:KaTeX_Typewriter}.katex .mathnormal{font-family:KaTeX_Math;font-style:italic}.katex .mathit{font-family:KaTeX_Main;font-style:italic}.katex .mathrm{font-style:normal}.katex .mathbf{font-family:KaTeX_Main;font-weight:700}.katex .boldsymbol{font-family:KaTeX_Math;font-style:italic;font-weight:700}.katex .amsrm,.katex .mathbb,.katex .textbb{font-family:KaTeX_AMS}.katex .mathcal{font-family:KaTeX_Caligraphic}.katex .mathfrak,.katex .textfrak{font-family:KaTeX_Fraktur}.katex .mathboldfrak,.katex .textboldfrak{font-family:KaTeX_Fraktur;font-weight:700}.katex .mathtt{font-family:KaTeX_Typewriter}.katex .mathscr,.katex .textscr{font-family:KaTeX_Script}.katex .mathsf,.katex .textsf{font-family:KaTeX_SansSerif}.katex .mathboldsf,.katex .textboldsf{font-family:KaTeX_SansSerif;font-weight:700}.katex .mathitsf,.katex .mathsfit,.katex .textitsf{font-family:KaTeX_SansSerif;font-style:italic}.katex .mainrm{font-family:KaTeX_Main;font-style:normal}.katex .vlist-t{border-collapse:collapse;display:inline-table;table-layout:fixed}.katex .vlist-r{display:table-row}.katex .vlist{display:table-cell;position:relative;vertical-align:bottom}.katex .vlist>span{display:block;height:0;position:relative}.katex .vlist>span>span{display:inline-block}.katex .vlist>span>.pstrut{overflow:hidden;width:0}.katex .vlist-t2{margin-right:-2px}.katex .vlist-s{display:table-cell;font-size:1px;min-width:2px;vertical-align:bottom;width:2px}.katex .katex-vbox{align-items:baseline;display:inline-flex;flex-direction:column}.katex .katex-thinbox{display:inline-flex;flex-direction:row;max-width:0;width:0}.katex .msupsub{text-align:left}.katex .mfrac>span>span{text-align:center}.katex .mfrac .frac-line{border-bottom-style:solid;display:inline-block;width:100%}.katex .katex-hdashline,.katex .katex-hline,.katex .katex-overline .overline-line,.katex .katex-rule,.katex .katex-underline .underline-line,.katex .mfrac .frac-line{min-height:1px}.katex .mspace{display:inline-block}.katex .katex-smash{display:inline;line-height:0}.katex .clap,.katex .llap,.katex .rlap{position:relative;width:0}.katex .clap>.katex-inner,.katex .llap>.katex-inner,.katex .rlap>.katex-inner{position:absolute}.katex .clap>.katex-fix,.katex .llap>.katex-fix,.katex .rlap>.katex-fix{display:inline-block}.katex .llap>.katex-inner{right:0}.katex .clap>.katex-inner,.katex .rlap>.katex-inner{left:0}.katex .clap>.katex-inner>span{margin-left:-50%;margin-right:50%}.katex .katex-rule{border:0 solid;display:inline-block;position:relative}.katex .katex-hline,.katex .katex-overline .overline-line,.katex .katex-underline .underline-line{border-bottom-style:solid;display:inline-block;width:100%}.katex .katex-hdashline{border-bottom-style:dashed;display:inline-block;width:100%}.katex .sqrt>.katex-root{margin-left:.2777777778em;margin-right:-.5555555556em}.katex .fontsize-ensurer.reset-size1.size1,.katex .katex-sizing.reset-size1.size1{font-size:1em}.katex .fontsize-ensurer.reset-size1.size2,.katex .katex-sizing.reset-size1.size2{font-size:1.2em}.katex .fontsize-ensurer.reset-size1.size3,.katex .katex-sizing.reset-size1.size3{font-size:1.4em}.katex .fontsize-ensurer.reset-size1.size4,.katex .katex-sizing.reset-size1.size4{font-size:1.6em}.katex .fontsize-ensurer.reset-size1.size5,.katex .katex-sizing.reset-size1.size5{font-size:1.8em}.katex .fontsize-ensurer.reset-size1.size6,.katex .katex-sizing.reset-size1.size6{font-size:2em}.katex .fontsize-ensurer.reset-size1.size7,.katex .katex-sizing.reset-size1.size7{font-size:2.4em}.katex .fontsize-ensurer.reset-size1.size8,.katex .katex-sizing.reset-size1.size8{font-size:2.88em}.katex .fontsize-ensurer.reset-size1.size9,.katex .katex-sizing.reset-size1.size9{font-size:3.456em}.katex .fontsize-ensurer.reset-size1.size10,.katex .katex-sizing.reset-size1.size10{font-size:4.148em}.katex .fontsize-ensurer.reset-size1.size11,.katex .katex-sizing.reset-size1.size11{font-size:4.976em}.katex .fontsize-ensurer.reset-size2.size1,.katex .katex-sizing.reset-size2.size1{font-size:.8333333333em}.katex .fontsize-ensurer.reset-size2.size2,.katex .katex-sizing.reset-size2.size2{font-size:1em}.katex .fontsize-ensurer.reset-size2.size3,.katex .katex-sizing.reset-size2.size3{font-size:1.1666666667em}.katex .fontsize-ensurer.reset-size2.size4,.katex .katex-sizing.reset-size2.size4{font-size:1.3333333333em}.katex .fontsize-ensurer.reset-size2.size5,.katex .katex-sizing.reset-size2.size5{font-size:1.5em}.katex .fontsize-ensurer.reset-size2.size6,.katex .katex-sizing.reset-size2.size6{font-size:1.6666666667em}.katex .fontsize-ensurer.reset-size2.size7,.katex .katex-sizing.reset-size2.size7{font-size:2em}.katex .fontsize-ensurer.reset-size2.size8,.katex .katex-sizing.reset-size2.size8{font-size:2.4em}.katex .fontsize-ensurer.reset-size2.size9,.katex .katex-sizing.reset-size2.size9{font-size:2.88em}.katex .fontsize-ensurer.reset-size2.size10,.katex .katex-sizing.reset-size2.size10{font-size:3.4566666667em}.katex .fontsize-ensurer.reset-size2.size11,.katex .katex-sizing.reset-size2.size11{font-size:4.1466666667em}.katex .fontsize-ensurer.reset-size3.size1,.katex .katex-sizing.reset-size3.size1{font-size:.7142857143em}.katex .fontsize-ensurer.reset-size3.size2,.katex .katex-sizing.reset-size3.size2{font-size:.8571428571em}.katex .fontsize-ensurer.reset-size3.size3,.katex .katex-sizing.reset-size3.size3{font-size:1em}.katex .fontsize-ensurer.reset-size3.size4,.katex .katex-sizing.reset-size3.size4{font-size:1.1428571429em}.katex .fontsize-ensurer.reset-size3.size5,.katex .katex-sizing.reset-size3.size5{font-size:1.2857142857em}.katex .fontsize-ensurer.reset-size3.size6,.katex .katex-sizing.reset-size3.size6{font-size:1.4285714286em}.katex .fontsize-ensurer.reset-size3.size7,.katex .katex-sizing.reset-size3.size7{font-size:1.7142857143em}.katex .fontsize-ensurer.reset-size3.size8,.katex .katex-sizing.reset-size3.size8{font-size:2.0571428571em}.katex .fontsize-ensurer.reset-size3.size9,.katex .katex-sizing.reset-size3.size9{font-size:2.4685714286em}.katex .fontsize-ensurer.reset-size3.size10,.katex .katex-sizing.reset-size3.size10{font-size:2.9628571429em}.katex .fontsize-ensurer.reset-size3.size11,.katex .katex-sizing.reset-size3.size11{font-size:3.5542857143em}.katex .fontsize-ensurer.reset-size4.size1,.katex .katex-sizing.reset-size4.size1{font-size:.625em}.katex .fontsize-ensurer.reset-size4.size2,.katex .katex-sizing.reset-size4.size2{font-size:.75em}.katex .fontsize-ensurer.reset-size4.size3,.katex .katex-sizing.reset-size4.size3{font-size:.875em}.katex .fontsize-ensurer.reset-size4.size4,.katex .katex-sizing.reset-size4.size4{font-size:1em}.katex .fontsize-ensurer.reset-size4.size5,.katex .katex-sizing.reset-size4.size5{font-size:1.125em}.katex .fontsize-ensurer.reset-size4.size6,.katex .katex-sizing.reset-size4.size6{font-size:1.25em}.katex .fontsize-ensurer.reset-size4.size7,.katex .katex-sizing.reset-size4.size7{font-size:1.5em}.katex .fontsize-ensurer.reset-size4.size8,.katex .katex-sizing.reset-size4.size8{font-size:1.8em}.katex .fontsize-ensurer.reset-size4.size9,.katex .katex-sizing.reset-size4.size9{font-size:2.16em}.katex .fontsize-ensurer.reset-size4.size10,.katex .katex-sizing.reset-size4.size10{font-size:2.5925em}.katex .fontsize-ensurer.reset-size4.size11,.katex .katex-sizing.reset-size4.size11{font-size:3.11em}.katex .fontsize-ensurer.reset-size5.size1,.katex .katex-sizing.reset-size5.size1{font-size:.5555555556em}.katex .fontsize-ensurer.reset-size5.size2,.katex .katex-sizing.reset-size5.size2{font-size:.6666666667em}.katex .fontsize-ensurer.reset-size5.size3,.katex .katex-sizing.reset-size5.size3{font-size:.7777777778em}.katex .fontsize-ensurer.reset-size5.size4,.katex .katex-sizing.reset-size5.size4{font-size:.8888888889em}.katex .fontsize-ensurer.reset-size5.size5,.katex .katex-sizing.reset-size5.size5{font-size:1em}.katex .fontsize-ensurer.reset-size5.size6,.katex .katex-sizing.reset-size5.size6{font-size:1.1111111111em}.katex .fontsize-ensurer.reset-size5.size7,.katex .katex-sizing.reset-size5.size7{font-size:1.3333333333em}.katex .fontsize-ensurer.reset-size5.size8,.katex .katex-sizing.reset-size5.size8{font-size:1.6em}.katex .fontsize-ensurer.reset-size5.size9,.katex .katex-sizing.reset-size5.size9{font-size:1.92em}.katex .fontsize-ensurer.reset-size5.size10,.katex .katex-sizing.reset-size5.size10{font-size:2.3044444444em}.katex .fontsize-ensurer.reset-size5.size11,.katex .katex-sizing.reset-size5.size11{font-size:2.7644444444em}.katex .fontsize-ensurer.reset-size6.size1,.katex .katex-sizing.reset-size6.size1{font-size:.5em}.katex .fontsize-ensurer.reset-size6.size2,.katex .katex-sizing.reset-size6.size2{font-size:.6em}.katex .fontsize-ensurer.reset-size6.size3,.katex .katex-sizing.reset-size6.size3{font-size:.7em}.katex .fontsize-ensurer.reset-size6.size4,.katex .katex-sizing.reset-size6.size4{font-size:.8em}.katex .fontsize-ensurer.reset-size6.size5,.katex .katex-sizing.reset-size6.size5{font-size:.9em}.katex .fontsize-ensurer.reset-size6.size6,.katex .katex-sizing.reset-size6.size6{font-size:1em}.katex .fontsize-ensurer.reset-size6.size7,.katex .katex-sizing.reset-size6.size7{font-size:1.2em}.katex .fontsize-ensurer.reset-size6.size8,.katex .katex-sizing.reset-size6.size8{font-size:1.44em}.katex .fontsize-ensurer.reset-size6.size9,.katex .katex-sizing.reset-size6.size9{font-size:1.728em}.katex .fontsize-ensurer.reset-size6.size10,.katex .katex-sizing.reset-size6.size10{font-size:2.074em}.katex .fontsize-ensurer.reset-size6.size11,.katex .katex-sizing.reset-size6.size11{font-size:2.488em}.katex .fontsize-ensurer.reset-size7.size1,.katex .katex-sizing.reset-size7.size1{font-size:.4166666667em}.katex .fontsize-ensurer.reset-size7.size2,.katex .katex-sizing.reset-size7.size2{font-size:.5em}.katex .fontsize-ensurer.reset-size7.size3,.katex .katex-sizing.reset-size7.size3{font-size:.5833333333em}.katex .fontsize-ensurer.reset-size7.size4,.katex .katex-sizing.reset-size7.size4{font-size:.6666666667em}.katex .fontsize-ensurer.reset-size7.size5,.katex .katex-sizing.reset-size7.size5{font-size:.75em}.katex .fontsize-ensurer.reset-size7.size6,.katex .katex-sizing.reset-size7.size6{font-size:.8333333333em}.katex .fontsize-ensurer.reset-size7.size7,.katex .katex-sizing.reset-size7.size7{font-size:1em}.katex .fontsize-ensurer.reset-size7.size8,.katex .katex-sizing.reset-size7.size8{font-size:1.2em}.katex .fontsize-ensurer.reset-size7.size9,.katex .katex-sizing.reset-size7.size9{font-size:1.44em}.katex .fontsize-ensurer.reset-size7.size10,.katex .katex-sizing.reset-size7.size10{font-size:1.7283333333em}.katex .fontsize-ensurer.reset-size7.size11,.katex .katex-sizing.reset-size7.size11{font-size:2.0733333333em}.katex .fontsize-ensurer.reset-size8.size1,.katex .katex-sizing.reset-size8.size1{font-size:.3472222222em}.katex .fontsize-ensurer.reset-size8.size2,.katex .katex-sizing.reset-size8.size2{font-size:.4166666667em}.katex .fontsize-ensurer.reset-size8.size3,.katex .katex-sizing.reset-size8.size3{font-size:.4861111111em}.katex .fontsize-ensurer.reset-size8.size4,.katex .katex-sizing.reset-size8.size4{font-size:.5555555556em}.katex .fontsize-ensurer.reset-size8.size5,.katex .katex-sizing.reset-size8.size5{font-size:.625em}.katex .fontsize-ensurer.reset-size8.size6,.katex .katex-sizing.reset-size8.size6{font-size:.6944444444em}.katex .fontsize-ensurer.reset-size8.size7,.katex .katex-sizing.reset-size8.size7{font-size:.8333333333em}.katex .fontsize-ensurer.reset-size8.size8,.katex .katex-sizing.reset-size8.size8{font-size:1em}.katex .fontsize-ensurer.reset-size8.size9,.katex .katex-sizing.reset-size8.size9{font-size:1.2em}.katex .fontsize-ensurer.reset-size8.size10,.katex .katex-sizing.reset-size8.size10{font-size:1.4402777778em}.katex .fontsize-ensurer.reset-size8.size11,.katex .katex-sizing.reset-size8.size11{font-size:1.7277777778em}.katex .fontsize-ensurer.reset-size9.size1,.katex .katex-sizing.reset-size9.size1{font-size:.2893518519em}.katex .fontsize-ensurer.reset-size9.size2,.katex .katex-sizing.reset-size9.size2{font-size:.3472222222em}.katex .fontsize-ensurer.reset-size9.size3,.katex .katex-sizing.reset-size9.size3{font-size:.4050925926em}.katex .fontsize-ensurer.reset-size9.size4,.katex .katex-sizing.reset-size9.size4{font-size:.462962963em}.katex .fontsize-ensurer.reset-size9.size5,.katex .katex-sizing.reset-size9.size5{font-size:.5208333333em}.katex .fontsize-ensurer.reset-size9.size6,.katex .katex-sizing.reset-size9.size6{font-size:.5787037037em}.katex .fontsize-ensurer.reset-size9.size7,.katex .katex-sizing.reset-size9.size7{font-size:.6944444444em}.katex .fontsize-ensurer.reset-size9.size8,.katex .katex-sizing.reset-size9.size8{font-size:.8333333333em}.katex .fontsize-ensurer.reset-size9.size9,.katex .katex-sizing.reset-size9.size9{font-size:1em}.katex .fontsize-ensurer.reset-size9.size10,.katex .katex-sizing.reset-size9.size10{font-size:1.2002314815em}.katex .fontsize-ensurer.reset-size9.size11,.katex .katex-sizing.reset-size9.size11{font-size:1.4398148148em}.katex .fontsize-ensurer.reset-size10.size1,.katex .katex-sizing.reset-size10.size1{font-size:.2410800386em}.katex .fontsize-ensurer.reset-size10.size2,.katex .katex-sizing.reset-size10.size2{font-size:.2892960463em}.katex .fontsize-ensurer.reset-size10.size3,.katex .katex-sizing.reset-size10.size3{font-size:.337512054em}.katex .fontsize-ensurer.reset-size10.size4,.katex .katex-sizing.reset-size10.size4{font-size:.3857280617em}.katex .fontsize-ensurer.reset-size10.size5,.katex .katex-sizing.reset-size10.size5{font-size:.4339440694em}.katex .fontsize-ensurer.reset-size10.size6,.katex .katex-sizing.reset-size10.size6{font-size:.4821600771em}.katex .fontsize-ensurer.reset-size10.size7,.katex .katex-sizing.reset-size10.size7{font-size:.5785920926em}.katex .fontsize-ensurer.reset-size10.size8,.katex .katex-sizing.reset-size10.size8{font-size:.6943105111em}.katex .fontsize-ensurer.reset-size10.size9,.katex .katex-sizing.reset-size10.size9{font-size:.8331726133em}.katex .fontsize-ensurer.reset-size10.size10,.katex .katex-sizing.reset-size10.size10{font-size:1em}.katex .fontsize-ensurer.reset-size10.size11,.katex .katex-sizing.reset-size10.size11{font-size:1.1996142719em}.katex .fontsize-ensurer.reset-size11.size1,.katex .katex-sizing.reset-size11.size1{font-size:.2009646302em}.katex .fontsize-ensurer.reset-size11.size2,.katex .katex-sizing.reset-size11.size2{font-size:.2411575563em}.katex .fontsize-ensurer.reset-size11.size3,.katex .katex-sizing.reset-size11.size3{font-size:.2813504823em}.katex .fontsize-ensurer.reset-size11.size4,.katex .katex-sizing.reset-size11.size4{font-size:.3215434084em}.katex .fontsize-ensurer.reset-size11.size5,.katex .katex-sizing.reset-size11.size5{font-size:.3617363344em}.katex .fontsize-ensurer.reset-size11.size6,.katex .katex-sizing.reset-size11.size6{font-size:.4019292605em}.katex .fontsize-ensurer.reset-size11.size7,.katex .katex-sizing.reset-size11.size7{font-size:.4823151125em}.katex .fontsize-ensurer.reset-size11.size8,.katex .katex-sizing.reset-size11.size8{font-size:.578778135em}.katex .fontsize-ensurer.reset-size11.size9,.katex .katex-sizing.reset-size11.size9{font-size:.6945337621em}.katex .fontsize-ensurer.reset-size11.size10,.katex .katex-sizing.reset-size11.size10{font-size:.8336012862em}.katex .fontsize-ensurer.reset-size11.size11,.katex .katex-sizing.reset-size11.size11{font-size:1em}.katex .delimsizing.size1{font-family:KaTeX_Size1}.katex .delimsizing.size2{font-family:KaTeX_Size2}.katex .delimsizing.size3{font-family:KaTeX_Size3}.katex .delimsizing.size4{font-family:KaTeX_Size4}.katex .delimsizing.mult .delim-size1>span{font-family:KaTeX_Size1}.katex .delimsizing.mult .delim-size4>span{font-family:KaTeX_Size4}.katex .nulldelimiter{display:inline-block;width:.12em}.katex .delimcenter,.katex .op-symbol{position:relative}.katex .op-symbol.small-op{font-family:KaTeX_Size1}.katex .op-symbol.large-op{font-family:KaTeX_Size2}.katex .katex-accent>.vlist-t,.katex .op-limits>.vlist-t{text-align:center}.katex .katex-accent .accent-body{position:relative}.katex .katex-accent .accent-body:not(.accent-full){width:0}.katex .katex-overlay{display:block}.katex .mtable .vertical-separator{display:inline-block;min-width:1px}.katex .mtable .arraycolsep{display:inline-block}.katex .mtable .col-align-c>.vlist-t{text-align:center}.katex .mtable .col-align-l>.vlist-t{text-align:left}.katex .mtable .col-align-r>.vlist-t{text-align:right}.katex .svg-align{text-align:left}.katex svg{fill:currentColor;stroke:currentColor;display:block;height:inherit;position:absolute;width:100%}.katex svg path{stroke:none}.katex svg{fill-rule:nonzero;fill-opacity:1;stroke-width:1;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1}.katex img{border-style:none;max-height:none;max-width:none;min-height:0;min-width:0}.katex .katex-stretchy{display:block;overflow:hidden;position:relative;width:100%}.katex .katex-stretchy:after,.katex .katex-stretchy:before{content:""}.katex .hide-tail{overflow:hidden;position:relative;width:100%}.katex .halfarrow-left{left:0;overflow:hidden;position:absolute;width:50.2%}.katex .halfarrow-right{overflow:hidden;position:absolute;right:0;width:50.2%}.katex .brace-left{left:0;overflow:hidden;position:absolute;width:25.1%}.katex .brace-center{left:25%;overflow:hidden;position:absolute;width:50%}.katex .brace-right{overflow:hidden;position:absolute;right:0;width:25.1%}.katex .x-arrow-pad{padding:0 .5em}.katex .cd-arrow-pad{padding:0 .55556em 0 .27778em}.katex .mover,.katex .munder,.katex .x-arrow{text-align:center}.katex .boxpad{padding:0 .3em}.katex .fbox,.katex .fcolorbox{border:.04em solid;box-sizing:border-box}.katex .cancel-pad{padding:0 .2em}.katex .cancel-lap{margin-left:-.2em;margin-right:-.2em}.katex .katex-sout{border-bottom-style:solid;border-bottom-width:.08em}.katex .angl{border-right:.049em solid;border-top:.049em solid;box-sizing:border-box;margin-right:.03889em}.katex .anglpad{padding:0 .03889em}.katex .reflectbox{display:inline-block;transform:scaleX(-1)}.katex .eqn-num:before{content:"(" counter(katexEqnNo) ")";counter-increment:katexEqnNo}.katex .mml-eqn-num:before{content:"(" counter(mmlEqnNo) ")";counter-increment:mmlEqnNo}.katex .mtr-glue{width:50%}.katex .cd-vert-arrow{display:inline-block;position:relative}.katex .cd-label-left{display:inline-block;position:absolute;right:calc(50% + .3em);text-align:left}.katex .cd-label-right{display:inline-block;left:calc(50% + .3em);position:absolute;text-align:right}.katex-display{display:block;margin:1em 0;text-align:center}.katex-display>.katex{display:block;text-align:center;white-space:nowrap}.katex-display>.katex>.katex-html{display:block;position:relative}.katex-display>.katex>.katex-html>.katex-tag{position:absolute;right:0}.katex-display.leqno>.katex>.katex-html>.katex-tag{left:0;right:auto}.katex-display.fleqn>.katex{padding-left:2em;text-align:left}body{counter-reset:katexEqnNo mmlEqnNo}\n';
 
   // node_modules/katex/dist/fonts/KaTeX_AMS-Regular.woff2
   var KaTeX_AMS_Regular_default = "data:font/woff2;base64,d09GMgABAAAAAG2sAA4AAAAA+ZAAAG1TAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAAhlQIMAmcDBEICoOjbILCdAE2AiQDh3oLhAoABCAFiHAHkiEMgScbF8Yn2LYMqH+3gyd/6PAsswO12yEpWsM7RgaCjQOA0H9txf//n5dUxtAmsKQoiOrc/H9QyJEtsi2GVCpzFfRhZqLYbDKTtn0lSwsTw4QD7NnnQk643jskZDh6Xt7UYM3oxmzbFmaT31X7vZ1Ofhd9hkIf+BQk6AtGG/a+RmtE9xoXbdSFR9FOxB/VXmLkD83DqE4FExWNqd74/RMZBmGaKMQcZltI/65kuqt4ilq1coTJWyVukOiXfAqeKn6l+6QPtVT6rXYGto38SU7e4Uk3/727jLss7jIhrCQkYayEBAhDSEIYIWEkIewlIIiKCAiyxLFBwYljonXt6i7Ouoq1ra1dalvbWmuH/b91/tecWqj/pqac+1YCofNIkRQIBX76ptq8ukczdzwgMCUWWoodMkGQZ3ft6nyKqwI7KeFue1/SHUtaOwqw7TgF5tndJCoYCgA/+62qM3gYoIgYOam9285l9XfxkH/iu38HrbRFKJSoMJjBJjCgES++/OTHN6DBBueVEIYT2GWyRdAHtyHtUsaeIRvdS2u75fbihomUAGb5+yWIaWaO3JdsU7GIyb0Pb3poSrpKiYBzf7AK9SlVxD/8A+daldCmPrcJza8x8r/LpGgixmTJrFgX5G/8hAdL7CvF8O5+/iWvIDC3577J0maohbY0WFRACoy8qQwAew8Jnz+kDUr+8xf1F7W6anTmtgm0NQg6e6tf/qrhuxkLWVNIFCiMTKl8UgjTfNcN7gVSWtZyl4UhlL8cYBua79sSxvP/f68dTriql0Yh2+tr9L60ggEc4ek/vtP37WQoJx1Z1ph7B8h2XBh32wMgafuz3v4knSQuXEi4hGlue4EKF2tbQ/h7aMVcJjZv2b0jkEgFvr0tEdh6F9Id3/nfT1/78gFJ/RH5/llAOTlhNnfzEn7FlJJ28JoSvbym8F5GheQjYKiQfgjuZCkAfDdk1Juq3ISb0T1TwELasbb7P1WtdgDbm1O1FzalorsYu27wByCAGYCABqINDCmZhIJFUPKjYNpLg7aXoCgqbsqJ3KCTLmr3QghNEWMdq/46b9FdWx6EtZzNJndz2JcOq/87oSq6oisQtlqcQhiEgYeeMVcn97chl3h0QokzTZhIacRK0sfKpBUp06NxFAVNXtef5/fLZj+4LfFZimSKiBMyIeh+OG6P4XxkooIDrPkPY8tKb5EfFxapYBItbkYApP10JSqA3NoKgKXGiuGQeYGojtgD/Lr5/7Ig80pXqASMUvLebfJPPzYXK86kRESeAJC4usAODr9E4Lj1TR7/Xb7NRGMFbLC+7PSB13yR611fdKPZu1/bg96lvlAESkFlK9EUOpMjVxksDq+Xt25A6ZyZS7meWzK+TCjzlCll4bJpMiMGR6AyuSItXRMLJwBJYYkVOqPVp6ptZOZ0ZvLJJhOi4CtcFTP7b9O+W882Lndm+0r8f1q+/b7jN+9f60ZTcnr8ATGZUr9W/Yi68p7tJCnTZ86eO5UMf6zuOaBEppXFygy9FTqHUtelb27riSDThFL1p+586nVdWJ9p75b+Wh/ZqsVut3Hr9q15y1PWVPin/xWab5/m0NEa9sudNv6sYfKfeEwe/I+/ec22retH161dsXzx0GB/X/vJ0JfzQafdqpSi/BhfLgrCh4M3L56wwUEBivr929cvOumgveaaaaqJpIGKBTzE/dzDnQwApMR4uBhTDaqDEqP67wC2NRUXGv2x24RUnAmCBD77wM2zZsdO/z9mLUNBRuAMXQPeXALO+RvSLr8Fapfpdx9HyM47Ip6uMMGkYihHznuCPIIE6bQASkLUGUJQUkYzRCBe/AxRoDlBZ+5d04o8IkYtyEylRdFNIvw0BlmJCKvUkHI2bpGuLkaltH7iXaItZ/b65hOcIqItT6cdYEUSZIZja4XadViIIoIGBQwIFiEhox7WoQEv1phY/tb66Si7wy5p28Gv+LsNvgcUdTnXmHnW4eiBR50ZpLs3FHikhn6RYTMVu2QVVdHRxSqMkBdXDcQwo04lBMow5QgU4UeziWWIOFkcEtgDgWVsetVwUfaKex2mS0KGtOIlVcqXdmqSEYZZGsg+CwopajOkAl2Q4qkpi3TWAYtJiWHgvJ80io3RWh0jiqjQO4o60GjLNQK2FTf+KpHa9pYviciSr0MaRdXrpOTDEGuXBhbEvEmgvwwbdeJoR/RSM6SDOKdagHQ2wqrxpAKC6yyJSGdE+OaT3t4FDnCezOHwkiLlRuUW+mLwYke/GgMtPiYJXZ30/Qcx0/3JYoUKYMiwSIpHbSL7VGjanAP3bsEKfjn6dvOJus/qHGgx7L30Ub4qgSkHiAPNWuqEPSLodh28E2+TnupcUJCubVa6SzMksBsIwoWv96O8o6RGwibZGZE1ROKatM1SuKRIRfapSDIil4pB2pAsycWbT6FQ3jv2guxaxo/B04cPw5uP0z7n9zW8E/NRAJefDW6ZIKyUZFjDIsS1uMwkoo5wTkDUL1pa0SWlI/JiO3iJaHuZzlgsR0KIUpDFmNGF/Q2DMmrRZe105IoFgDupQ0iCuF+oOv+OCXCtQLY/BXKToktOUrITYVHEC9eF60LKHVFVGRD/syOsCn8guCSWJ2yGQhQgCDGIuJW8jIS8gjx5FfnyHhTIEgplGUWygmJZRYmMBrWYQEgWupJW3nwKglnC53MGb7OD6iCTMHz0Bydl+PyaBNe4RrJ7wupsmuMuSaRIkGH4YMgxFBhKDF8MPwx/jACs5qEQYLvfotBYpGtBdSSs6lhcYRMUrqvCYcRutOtHRA2gj5yGktbl8t4+jToJUJg6CQunb7vselHdLlSd7YZ5S5VpWmkaxCEtsMJ/IBzXsMB2ZEEYjKZ2hkD4D6pEZ1fWi1ZnE35EIoBt9JPwCRIEb2ORmH2w/TpXun/gE4+VqfooFESEjlkWBD7nzNirvHg35SghHLlrb33SVqc6e3cyTo4GgfBb9PRR/BupvXRhiZFMTh3nkARsZ93nHcT0YzaoS5qe8RFg6ZWlXn8eTih221wZ5dtLptfbCoPIPn6+9KLMy5OWxmueem96EQpjI6QyNQdu9SWHNF7vWnoGSbBSlaWX1t0uGOzdt/CLxLrYiAEVmDKmsUsCqqeiZV1BSj4W2U201K6nTRENe7KxgpgY5agZvmyvG/ac5pFBMnoBDg25zMYRSJNUubF+lqwwi23xLjOlYGdT6vXRXJvz6glG7copS17LGU09Pxu/JjnQFjQ+5rRseKajXT1qOislLpYWMdRuYAHbNltUOjPleXvDxw9cvbAxQNt+9zgBjI7DVpvAmMiSEwrtEmbdP7CrxFmq1lhiw6FIrSy/n8g61BaApSGTI5iV9SjxJBRGjys63bN3i34pQ2JwNbvjtqw7XzQ5b2xR8iCIDmnMFA2fOS9DLSW9JSSzJTj5eQvOc+POcK+I9ruSur0FBcCZO4xUSlYw6oXSikC4LfEg9HJGMt5RCvo1tiiNSSpaNAxLmhyk7wORDBk1iRIrWwBqAyA5sskuTtAgkiRvTZC/L0QK1qAhWQY5IqAxCKRkDZpGlmg5gxnNAZAKGS2JEidXAFoDQIS68gY7KG0Wc28hB23jHeSga/EectA31wEKum70oW1GbAsj8MG47QsF0U76IyDKNILNIsh8jhqaRSjLUF+hWLGuVrKJINsI3e5JsA9wCHAMcKog5whyidBdQ5JbkHuQR5BnBXlFkHeE3Ucp/DKfb29IW24pXfX/IN55M50iVhPdqMe37B8zxoFL8M+UMlhmyLTL0kt6bLI+0Mk92zvEdqGgQcuMirJGIQB1xD6huvNRiTyCI7TPwY0g7xMcQYKD2oEB2dYo2kJbOsi4SUsoSQK46lg8skEwZdE8LeqWHno2ynI2ysZBvVuG0zyaeayDulNLVZcktUybRDVzcBCdCpsy9JDpjb78MVftMQBHcNjXmYmPMOU9F9pnISP5ma/ANaLYfzi/lm555m9OtXNCeWkx5azqOJTsT0y7ij8C597MNMlFlKOjkiHfiY0jFL20PfW9TZQ7odxrGn7oqPp/T0bnnTvuQ7uDH2N1hb15zTZ3q0XfHzy6s91UpdmS23dvz/YfuHzZdYVI4mw0bA9b3PXcc/S5To7TvYf29SrOUjz9zn4EW9TdUoGzzvYzVGiosOhp0DCAtl5fVbsfVbPeQ5qnOmAdVKyrVsZYBWhvyxsaIRCYydEghut0QAO+rdyRo050ccD9gtdu0VXd1QtnyHXazV9NKY0sgQP7VhBQYw9T798IdUnGyNiDBRAAsiYNinzojGIhgi0EBENu+TGC0CQLMlmdSZOihlnb5e24jIvooNB8CIIg8oMQAgGhU7D6ufIkOilOFierk4WFBkAXMH5gQJ6G7LTHOWfMMPZQCsQwkBXizepGCJBETFCR5zzPo1KU4h1/56mqEFj37Yhm7VAMa33f9P3a5+Zzp6qtqnaLdjE9Xl2JGtF8kG7KN5Sv6J319g37fP8RlvCeuZzKWWn0C0pRwFUQiGybtAmT6Wcjo3z9yEhYMpmnIstVUYCoRqHm8wgwefy4vxCWRAWdUosDuLrpttvchp4IqYoR6x9hyggh00UATsPDw/Q1IG8VnMUYQVSrjVfcWRKhm5UsyYArgOA5m7wSEGSW5VmW5VoWHB6OBJjZIi6AfoNp5s08tRRXFV0BAsmCWTBNtGVus8L0uUZfnsF0hcm2I522KAgg7xPCfuYuV7h/ly69ZL+/lQP0CnZjVki9S7Tp1gNEI1R0Rhb1xNUHAYY2hLq/zrJqgWgUYOeYHEGGqcgWi3zQXd3CDM0r2W8AZiwyaLLALMUTE8ZURuB+LOe8BqSCWwwAuKFYQkay9ATmXUIt2gLSjo7gGjvUQKAANSZP2qHgRMnYktOZqyvsQUxQkR82UfoLRD3LntTgJkZwbBiiCpnEfrvLA7DuYMTiHbAqZD8YufAQ8G92MORwAFCj5RUeFTkAGBACiGoBxGFat/GW1CguMEmao3NeYqwmJCqcwbDTAuLLp3kEblAC3So/HDQRLse7TLsWkm9C9zntkG31BVGI3RDKaxlnPMJ4vIsrh8d1NuZ8EKcIBstDBqPJ77cLEAA3o0NbDC/0By6ISZg80UOMcaVx1GmSKAhwybcuVz4TfDS3SR4iIRHM2i/ODQkN4+Y722ZOY1wqOhpm/GUdCNxfjuOuzT4uqh3EvISEQQCv+2Ua5roySQW+PugTKCT8NLcxpm7pTk1TmSgmk4fC/NJ8dxBXC2DIsPe+qdFNs03vztHoEihC8109szPXmkC7zGcywAq2Yl3tX12uQD6PdyykfyoBFV2uFMgYAcFvMOb7zE1+r4niAgFLQLdAKjpph/YnaTeK20EivH8VD5oxgRA1ggeLqljklQgYagyTjqKDOvp8hXxUrBFSvcyGZdYcjCHxMhlgUG/OMNIiP+5yMUYR7JgsmwHi+yXRzG++PiGagObKHegQsCW+dl4+78UOh+ERehDmIv5GvesEiYT+f0IFanDRjL7SOCN4hUmH1VGGeIFRRWl4p/FjC6H7yDyINA/XhWGbhLN984juFp4Oi52Z6mee4YOw5xfKY95DxV60GiCZh6SB8Ykmhio6XR8EknhVmTdbDZ5zD88IF1hzmXBPV6WhM88hfL4rznEtDP6EYU99wBc+SqIRUBWfRTBxsaOooPgaRvSlKzijEZLj7xYsmC0eQdaKntecpn2pUxnVnziBi4lmhXGLbhIf+ujDtf3dr2kilpijWmv0qyf8WDOjMDuLQF28qpyLam4j3IewzhQHWh9N2qGSJ7QhudSucGbxBrxQwaizrfBkjNPlNM2ITwfCglrbu7LA3hPxf1jpwftyYv2DaM4DGIqLNLIk4UITAA2jgzFRtLpmmlgfWYwk2gg4JXFqToet1/26vGpl/FBxhHe6fOnBVzuNgINKmHUAkiT/h501dce7eRsvEGDOXgcxXqkoKHou5XcuNU2NDCtUCTAejqkoQmtfOur9rZpwe30nkgSx32582eownm9gp/iaou5HLGdJ35VinkE4UdMMUQIIbjGuAsn0UtVR/wrCBhxtJf6gQtI3rjCbZ7MxXnMTWMQXxWXhZ/86gCeadB/bKVGEZdxkf118HFCEd9mN1YlbvwQIElvkaRvx78TCs6/eam5V9QYlLYnX4Hd7pUzx/Ym44sl0azlKvcsKh5ooQq96Q0UH7XmUFL48LQVC+++nNRMEvZ1GKYq+qG1bjtqfMhGux9Ol8bzA/NokZbG7TBK1aILB+OBtkaA4IC9zRpPUko/UCoRGDqarF3frDOhu6rkqBqtekSjsatR9VvTtl+hbw8c8F+JPl8zl5qWUyREGmfZC6WDdi5ZCAt20mGBBm6K4IxLwbBUz9k/JJ3DK4+dJ8QEVHKmGoj5Z/VF4UmMCBWahwOSbrLOTNXy0Q4fR6PYgKlzFbsK0QXvJSekTx46hCnsCGWEIYW9yL4GiHMoBW4x/Ryar4iVMPjbh8smI4sqG6seMLfhaGS3tORDUhAsQZYXjx4kaO2/8SN9HB4Fhdv2yW43cHjynWC1ysUumUGWcs0eQn9AWySszOWdCw/D4zSIEWKwNGvCbLCHv9z5sbY8jeVRGCwCpYnsU+dnPH6E1ZPwmi95g2LTTlqbhX/9RRTkG7q9qgFLr7EST+UUwhHcinhdvlD06wO4P9RvEHrXPKgYErdGfBD5XnoebrEnX+GYFz7QQT+D9gQwzl3DFs8naQ8tQyrq1AMBNkaC4FYUIdUv0RTFHbAHmuDrDB0gRdB2fyFur+RevCPhYoEgeObV5TO5rxtB/vrz4AbUtjrRvhGdo/avko4KL6gAvlwW6VvR1PcIzcABoPkBFyCraJy66uok7orCFFQizxT9PUHcBS1dw4VIE4DrPeaXZ3NFTEYHB9qFp+TR1HFaP+yPuKWmIoZOfmk6bSxx9ND/S3gj05fpBdCs9gRK7Mo4V/MYpBZMi09ovAjAUJLnIQFrbhll0AygQGodCaV8FT8VnSHBhGTr9hOYcOX4je+ARy9c24HDEY5UH0ZsgoUwGJ/J5iYal0T8jKM1vUJZU0EiGJIy177ecjPjP0ifVItSoTcwqoJi+qG16kF4EFKzb8DSFPcoahTKPEh0kDQnebMwjmEBQ/Cxll9KNqrZIq+YE2Evw8IwTryO0/5WFkn34rJh4UQM2+d7RUFFdLlHl8sFmtRwZM1kIwws27CFVBFkcgEkU8uBbTTTTko5pl92lI1zKWKgRBFucb94+j5NhPupkI6TbfSzw8kv0CsfqgU02f7S7gc2qzm2ztc/JXDKmQZr6qjSFKfOVecSJ10nwl4NjgOpkgwkrJLioisGQqBfL8eWRCLIxoRT6ROr8uoZyHLUI31cHsdGk/SpWwnwJwxMBAJMatvSieczDgLLhs0punP9M9GMiFT9l/05P9Co3/b1aXAyRvcycsXUVEvILzOU7FmNflZ+U0+H9MGoUjK+vfM978EpTm/TLZaEYPLl354CxyotKGysmeSuQp+Juv9qJ6kwKwB680nj//V5UR6pEgx5PR1Ig7Ir9CdZSRAIAKi6YWkBMmPvdUux1Db9d0SZ40BgiOOTlnS5+eRwJlbg6EUmuYQsMolcCPoOr+mg1etsFQ1bx8DEX+8dAYHtBbcj0iIqd1KbCT68lFRQ58wQjlYRkZ9LKfmnPuEPUoQu1N3swBoLfh5qDKuqKQDEg8EYi/gEtnjUQMn1SiHQsjppthq4JbQCn7mFW5X15KsrsWukQy+w4QV3vbCibRmdJGb5hY8uDG5GIoFzlSHURqjjDAZWGmfJ4lexPWS5bYuMRKn67TpfaScsjvv5QKaB278Yce4AKLGu9Ug/AhjQKeCVQnC17CbBl3gr2PtCjIRyj4Izso9nc7MR8NcUKQ9x9bwqEJU2KjPeyMjMC3wDBJFqYU0lID6M6IKsQFP+nkNP4/vpzAbUDlsAmTnRlvFdQW/QT6Qg2Ot9Zuk24CKvet4ReglPIYsiFpSu0LcTUEhDE1lb5r8zt2Jg/CriK0oye/vRFGPDDm0sig7fPKyC4AI4ItuDm11innfV320gkpy6vfB5n0jiaKlZw80eHadZZml8EkEwKTqDjgB5MDxQAglM9BCnXBRJ5iiy1bpXjnbZFNC2axMbfZ0PFRH9L0+QR1HuX7aC6agDB7uwxEPol1qDDSjBrLoqucNaIhf+T9xUT9whF+CpH7MRWfYNBAEG55ymOgehd79izwzGhrzsFAg3aWyVrsgV6lfw8Sk5LlBJZns7cJy/Ya5iv1PbXhtK8RBPT7NKTl0mJVIH2TXkLMDNGBlB+h4xumcT+o8tmIGYmXpPLFfK4Hc3a1n3LMcPoVYdtLJxH3jXN1x+/vpqueyznmDrWBNuJSCKiFwjno+57724rS7vfzf4Hl2HmP/fxUWB0uZPcjOv0F9GsNMPOYy9q5wlwDIEYGIWKDhpBMNpjEUgzEjwdn+8drrTHK4dSzeNdQWDU8JnpXUWFTph4eiWshCm0r9iYkLIwuMK8SoacwCRP2uF4DhNNTXfcaYtdbcAYOLl6UDjGBCYbrLIFOgejbjuRCJ1YmbtM4AEqaeWk/to8FR/3Xz6MyVoTyES71cbxasUKeDZWwjSFVAOoP3TALYwReYDZ8HBvWTxSVUDDYpFf7iTTjvNGjaHqre5qj54LgGsVjA0n8tmFOK3u2yTb3oYVzKpM3Fujw7X2pSJPbRYcaiQKomu0PzaWlKm0hWOUw/pvpHm14XBxNE2sFOd72e2V05hg1Y7DPnZcntRDltfMsXGXg63rRRul36uEzcQrEaYUm1bqGNLrCrYrFOvhd0ucbm894LC6maz3mUEEQXgexWsrWK/WitSqpf+LQNgW2FQac3HEsksCVRbK7F/g0p3LeTNqvqiFrevrmfo8eStDk267s3BXHUjUIYveAkvcQsdjbwic+Il2e2WJAVznbAjirRukAo5JEf8EwbHYk7aPWFfHHcVX551eJk5rzFe3cWvCacMLZcgfAxPpwu08mMi8eeqxS4uC2bbQXbJpWrkVTyAbE/qZCIRX5nC6V6p8eY2NIKIkf2H0DLsCLkvhBXrZVDKJlkANtZ/ifRXgIkYC6Ig1N9eYjIveZjIZZnf4BvOEjCCWEWxvv9WsdsMmKCVyMI1mPS0u5RS16WoF9nHpWcJD1TcYV2tcMORZ2O22lGxlClt80GdZ1MaGSA+CxIx88WrHE5SwVbamJPyhGvDV6NQVCPkuVQKKlPGFsDRpqfUe7kH+DDLsb1+p+VPBTHutjVfK2PL7HBTQ/krXs8jiGuKsrmgzpm1ooRSSnACdqYiaymYoKhgurAWx18ArQkcYdjct6U8ZKKcGz+23ZZchh6n46rSDgqsE7fAACyNzJpZqD0eTWNycO5yM1MaMUzKjVLukljy8gnqlp7RrmsWw9YPRhsl/PHgm41q2Fow1QpoNS/2hEk2SeVMpyVjAc67gDhOIK9LhJXueA3aPfJU9c9i4T2Fom7GjlkfpzxJZVy7z9dl8+up5+QvLJGEUHKLngySgjJHF97BE1p0ty+mQD0LKLhJlGDOgwLgTYT7j+3w/YB6YicRCzAdoOoHqpCk4Ap4HF8p+6AXPIZp1PpS1+vRxaeTmle9MoEvGb0LDhNkTYhk0DN50IZJttVTI2ZF5xxazDKzx71YCKGUO6YE8IoXJ5K5byX8IjelO5KhXxsbyeVpoWwlo49AzjYE8LbVypIuAjkUittedtQhP1LkupaWIHsVPYVQpmpOjUcsM2ftiP2ETuXFzDPPIOzo3fS6zVLVqc3i9jO/0y5EkaFb9FS8OUUy3oVHtjMeGFebmBNA4Za3UzqlX4anEmKEfhqLZI+qAl0/VL15gNO3XSyGbti+TQ5R29Df7PUuSQin51htZ+bsIwkWZmTrGOzssVzB/X+bNRB9WSc9il7k4oXqG4rXLP6Uy8qRGLvWCzImVxddguspOmlNENdrNcms/THkCy9kbPC3G8ry3fC5sMrznNnwV2nuvz9ZoP+AAoW10H7J3CWY01fqNnBhOaRfKlv/z66CyqTajFZ0jWRAndoM9f4SE5MQWP80OnMkeTnoUH8g+1PeNwaVR5Gjm/43Z+1L1Fs60eH0G81YAUbj87Lrt8QWiJU1AaRBksVXzynPrl+pb7PbWgA6fwou4o8VYXscOQMMui6HSxiOt85iRlpscFPvYgM+1TXPDRsfiRf16mmMPxFxZOMTwFPapIy2BI08y8XDCV8XDHK8H7yldju0F9nXZEqdIk3Z0bSxYvlVt5U0HwwsxIea8ulCA/0SjyEFVe2vzoUirmkSnVW2+PHWQ2OadqKms1cP1BzTg5lLJnlMc2UsG/1Mjj0bCCCD+QVpWMpHKszbiOHLzR+meIzXErw3rOZ5RUEXWD0PwSmv5NrbO1/6GI3J+oDxZPqcjn6D9mIGeZ/SLRGQftheEUmlbFXBrKkDsMkpRaby5orc4TnEgnmfkeHDo9ZZqansFqS00SaKOxTpWUjl51plu4peKszuOivYyYbFvvTNLtUYqsHV1JXQ4qTJPkUKuMenfsqocJxqbNaFYAxxFLqavN6p904Vjn6Kqu3eo962HyVvgAcytN4mJ1KLZnlPG2zVZ1ovRmkvn92n8vwUsffb9M1xYzHmtTO2XYYXUTkSBlcdTb8Q9GambMXtwrGPcv3KnYSUIUlNWO5o326yf0Fcw6yu3AV7POSo3AWDzLaoUSF9YKmlllnfItyDwH6F7e4Jj5j/b0cuWKxTRpIy1Lx+iEHrzKz73BHx9cXPSk5ziUEh4zZiyQ8f81tcR0rvJ+D9XAy3aR4Auj6yml0Aqdzz70G5B1s2Gu+82ryiytOA5d//z0rHvvvum2iLjfPolWIwxtrAOk+XVD/WiWqxGhYYv0xFzGElNnsl4Pa5+YvWtbsduCyhQY9FitCnAcojYDqsE9l2Cq/pKe+UKnRwSRW4HQxtpI3M8VoZ32sCY2UGpo6ZKErhf6KjForbKK3qtF2u5oemsUsmbUkobUaOGOpfRYyjWxib19N4HuWFA4R4a8cI0Eu2MqYN6XbW34IQv4+UgkKZv1b2LBzJvekafAEgSEoBatyctEWvU4lhxf8rDcF1NvmmGwBNpWx1VvjPBM4Uj+bjr0v1moPnV9RwzfDfCa3yK+e3cvEoNZLT87LP3otZTYopMk4iKhjcMMgwRDr9uPxr29lygmJ5ZBYIpH8S88bgMR9FczZAAVp59G+ul0KL651MngdEhLlif9SH7ubbtckApGU85TF6Ain1aZD9R8Q06k0y7XKVtfbWBNzlJRWUu86/tcHDKPc/7EUp6uVcwrWKgQwbiYLKd8As/r9v42hirC0mDslcptVSymaYYI1WuT+POH9u1xI+hddnOXsf8W7rirb2eACw1fBlCdl79ixpNS79utjnRwYEKaFiG+ChppgvbwQj08kPg3a3dSJ6AEqgtlutgVrtfvcdzMGblphiFbYy0LuLdAP6R5ZfE3ydoI+EVglQTAKg3kK9DPnox/J9fC4qC3e41ah8XTDqmlJ6GvUtdc1er2BERS+0EaPkACq/UsmIRTgOJVZEhGbN96RKGmDNsdrdSJI2fBgmQHu93wXRVBzF4GfkYd0SPIcsGRZ3kge8FkxlWjMQMVw3/JgoZNRRAdhUi1F58lAiT43qjc9xVFPpPArrz0mj6tziryoKX/YfR8EwYeqz8Gkg2NRQNNvnFuy444kc0O4OYenm3A/hss8L+hhQhU0/D/Ryqkt2UZyxp8EQUEsSUBMJoZCZcvrMHPOADPVs/E9nnDk9ArvV2uTzw9DotRTNxVwl90MM/OSkomqHvr0/7WlY1uubXAYBvdVfPRip36Tl1MkT2vt1UTeRRJa8s++9u3/Oea04WaDgrpecO5j0fE2eM6O7olHTHTxaJtlAyMVTs5okV3BhwPrDi1Sev2Cji8cqe09DMq1Vyxysmsnz2tWrXU4C9FhK9LV8leh1usMwmaBnv/MHq88Mot0keZ0Lketc0eS6Pd73nntCltyw8yyQy9tH9pfqrzxuoOk8czB7m4DiSuSCOAFI3Y9Erbm095+woMWqym5nHdqDYihSe7gWeHft6TzqTwoXdddaiSfkH6Y7UryBd9Y/yagd+W8uk/jjy/d7xbu2BsTFqC+3aJO1E4mV9OHfoO77juK99EWoczaHH+1qekTW5lddeqJoqnVfOweFMV0+j4Ubz7mGfrX/LS01mW7IlKy2OZE3FLvGR4SIDltxCdU3anQYoZEB+F3xoD6WtDPuo1kXGQDTTvmG/n0b7Qfj7QtAUhuGcGWWiGmV4ql0ALbm2ZMYijcZzjsc22+hfxRBr2zHiArh/Yi/8TFA1LIE4ntEnP9lJlIkmPMWBgdtO9Oyv5W++0lvA60n1jF90dX7qJizSh+K8VZf+xg3w2N50l6sW3hBYuQA340fCBGOBxh5tKhO9vONWfq1ZDYrUBTPQk0a5ihVN7EFm5k4hF/2BF0yV4YGFukJcQcPZDtLGGD0LMsyEwmsgFpWnNCGf1zzDrRw4JZLjSuzweOGmD4LwsVpQ9wdsBd/3ah78VLEaZn1j0hLZXHIEAGijr+8fUbLYdINw8316zo2cdNfw+63gzR2qeyeeBgFgYYY8pLhwqp/7BUSwG8lzmpAG1pVud7qvqYrR079lNOpyVe9xB8Dsy+YgIZk0xmeNkG31AHqptqGe+f1FVPECg9GXCp2WUcj7JN595N/iNElXu2DoaNDI3uZDsA7zHNRWws8BdZpzip4YLogSEcOqdyT4uSzvT8vLBYHFyuF+PK7dCsC9YjiZIQBR3XUZbjPUFj3/PB6ZdQEbmstFrRHQPfG54NGwbLejsAy9spBQOxTdv2iOjHEnXkDUwhLBDS721w8ei6iHOmuSQg6MOGtc9nJji0aqJAqLV2In4LRh1MWU7UqB0ry0Rwy9bCUnuLrMbj6aTYqdKJdxZtDMmRBdk+1jV6OLR6tVeMnHsUs9jOUaAINsjqXjsU8/rY7uYiO5RtgD5gXc9Mm2Hk0eSNXuE1bIXK5A7uJtTgF9ftDVdwhJNlld3me7Rp1PVW9aD2pk/293RZPyZ1IX1l6iGUBib9vjH0Dzyon+FfdM4EIXrIc/nWNgExPR0S+kM3Lbb/svm6pBNT8j+JpJUtNNxCXQTPLcOrkklci8Z7+x3DEPZoA1zn+BSa/dVyN71ao4ZuuXWpl4B0YRFXEuXtp5yWzb30KOgRnAY9ZoY5ZdVSPlMrC+T2cAhHM+ooNjx3GODoiYmUktvXzOhmGSoydVwz9PtrsO0m8qeqLvAmfBjeee68qSF5TUoeGKnxuOqe1cUW4nh9VRCrYgLxje/xIrNycjsc88k4Yf6apv2I6lm/h+iQ39N0vHODXGcK6wvWGmgj9eGJ092Je9BvzDMyTgUWGMZDAZK57tyTuZGl373uaGAQUapfmXHKYBVG/BTc5Sc8X3mIVdlZ32zmE/vL0EHkbN3E14e1PZb2nLC90NLkHSGZdtN9CwdsqV2w36P9j5oRIruSAxzvYDFwrhwE2592z8HWOL0yUVcn9PpO5T4SvqiaTnxTf8dNlJLmhOatwa6aPPOqsUW8bHGzKmbscbKqgwlpAN+RjRoJrmKWW4ktZyASqFdjNDwTS+VYgOi3L4YuewQHl2y4A9grCXnQQjoVejw6TbhmNqorCu6kUpUZPECnIaKN1wCg//hdb4MfSxKmayMM/0dQKvH2QKF7hgOIwxAs19JVD7Evc57qRg9Pmo7+u2QFWeuzah4V0On/MJPfPrJrEq1jYFHDrwJ7sTlBZ6+VRIQ/hHunSLOGzAXNPcTZK8p+eGIshxIElqP2aRErzgr53OlBDzIIamRPg1Vjh0AfNMnWF14WsUPDfs0VbcyReQVXLZXjaTkzKO2e3Ujk4XWEloaea87XBTRC3fx2fdxAhh0IBh566HccNF4bZRoP5d19+y0nLSTwELdqolvJMu5pmsFU5enjoh9Z0fbKP1P6dtKudHq2ienzyVKfwWz1OH/aA1yfydn1727lXGm0FDS9Pa+lxBWMd+EdHiGsnWvZl/zdemOv8JGLcqKDB7afaZ1CuF5T46flFetk7gDzWsLBhZ4P3Yu+OG/DCQid+6q48Wp40K5mmzWYgqEaASimKRI8cVBrvHNGRJVhhqdh1ZFJMBsMXHO820Ue0ha5NGB1C3XKGNkOFUzjrzfms3+qqKkW4HBjNbl4QmCpZaXMTmdf2xcfsyCXNrdaIqtT1A5yr73UHnfCBgOuhqJSgCo0c6Mt2ob18hhNuOSBbk8J253ZZ0p9s1U3OF+PqyupHpeXo/He7z3swt79jqVf1QVmXa0ICUI8kU4yDfO68GgrRZGyHG8/tb+NNIG0BUZd3yKBWt154y24SRabxknYhX580AnLaYuPbHTXxWvzqdHXpQizuAqZ49NTbThnWErT9UtVmrk/Ex+2ULharAFvpvMwbdcycK0nXM/q+hg/3la+CncsoNy5aAtP1NWsaOztLWJ6HX+4X6TFUy+iZg6F8P7aTAMiNkn8d+Fe0An5lxCsmkqsYv/1pb+G3NmcxM0KtstKWwzMrPDSUdNXr/896A8XOFZ7wyknVpvrKBLfsAga3dyfY+SxetQMszk2jKXVROtg8v/UK2U5ojNryvsHcdsI0vj5mL8TT355zi4EEamOTO/JJNDDcHyuvSCN/cbT0vaSfbt+r7YNSwycL3qf2diOtHXU0rggtgtGV3/pSkzvJojx+3iczqDfxmL32900Kn2ZRPsu6msJFcnQzIgDDSWHhGu+ocg7oTUOM3hiVe2OUmJ2KwPqfX28O+TVfFfaa9ob6kUQ3NfyRyd893vbzoYFxjvjdhdJIE1Dc7e0yFrKD0c1Pgqa/noduBlddBYs+fX2JjKSPUuUg15Yc7n4/IbMiZ9wOlnpeO6ISzRa8DErmUS/R40IbW2y3QEti80tTHkR1gl/7sweyYfuOWfmcxPfUOdhSIaBfl1kLq8F9W/0RG8aaLzGj4zoEa4IO9U1a7aVxVrriH/B4sqTRyq2uF/C0+V97R7s9d2Ct8vWCPuf+1ejL6Qp7nkmp8XqsI/e5hV1zqGX4dcjGznfWkNY7tJrAfq+QOA4/vrg/bkTG7NpI9NVCBigFWtgxbq2/3ffELg25q43ioA6oQZ+hQzlnR47WkijK6Mc3KAPxY6sVk4uHNgih8s7KtwSPlNUDinCE73wFS/7AttI/0/qPt/U8qYGZkz92OhUYoebHE52J+qrOyD/MJ7C9S0/rHo+kJnWESD+2mhVP3pK/9NA3r798hBPI+UgJACjJIiIYGSpQCSxM7E1OYL5jq34ik7KgUuixLoQGR3VbHL2Cy7HaRpT/w3YYsu6tkXuEk9BYs8XIws2kYq9P5jM/R0h7hD0knINc5NSPcZL9cFXmwyM3pJnjZsjj0toyrOgEEWXbTW3cfQGAktB2X9Ke3JVhnJ8OOQDoG6MWHoGSnZiEfNcjlctzrwStlw//L5mPF+m64cWK+sfRHlKy1eadKfGespUKVHhk/RXXzysn8AgXaNm/pzzMvhifFl6sn1eVxEUkXy73vXn6WJnt6juh0H9Cs+Y85yMLXPwrg3U5OgkhtPbpvUVDNtHaBvBCBb+t/l9XwTc7lqUBC0W13d9Jg+fKrN/wEUHGw4rqTzdsnPfYhcKCrqlykRm5oYHRq/64rqqTU1a5iAXWiMT2X/fAIOERcZjFPQPo4tWXOIAElEcDgsDqAIVIC5akraSiVWQqPsJm96Z8IxWQgJRVprMtwcyHcMuoakVRKICkWCoIjfVPMh118z4OODnpGYnxPxvS5vCNUxDQvx+YHZKCXgCau9i+lX6zFcmcbVdX2qiLvmuSOPZle2j3alsQfSnBdCAY3k59kRV5ya/5oRhS2D8Mv+s2Yqs0eSteLbd51/Zw8e/D67DJHwRD7PhW+pulefqdge7OwvRyNCbM7MJOGMySIvpmTG9Esdc29r69nZXSqX5og/dmmjPsvr5klNgLRJJRkPRlU5hq72VOii79WH2KI90knYNwfgdqhPpz6nNbtuPSaC2YhkgzPJpNTs7NXbiouS0qoE36yanFPpsaBcY5gpbT7OA9KUSVIIQ+/T6M3b4k+DA9aGhWF6MTuXNJdrEMUGrLFLKG3p23OJFZxaL5cAAiKR3j4GkAcDNVP9QWMhN28YP2qsmAgw7tFuMied+Qhe/4FhsduVNBKeEp9IICflgfpK6m/iblQQjN+7BOoGMgV/0Zl+LGK7pD6EeVK6ExETRrOPpzq1mU3Th7V+qtPNIK2NnYN1SvpnETIZep4G9bzdExuUOa/JWZmH1jgZjqhDtYe3eUMPHuvjySp61ZfRsLD0SLU24XwfgHlVSXiVGBsFqZI8VVFrQ1Auv2yzoIPpAYdeYBq+b5zOMVl71UuP8Yao8cW9FMI52K9G8EmONuInQtKNeD78ToCUXzSGhV5VB2VaaAkxMeTWZUrq5LCW7+BlzJpILkuzwfngO9AuifvsKiA0AhoCILzA2xZ2fJco50O2Cmr5B5cesEn0NgZ/Iz82I904kiHxHuhS5b/Wvdm95IvIixs4e87Lu5icB4w8GcKVUCo8hmOX+ZwhSFfGozQtX5m5GC6wU2uyeSVjjBIVe59rxb9TWclH4s/825jwbpM+RrElJxz5tWU6GJoV535I7oUueps2aF3ccu6FA5WaOals933STd2qrS3P09w/U3MRTvnvpnbG+2v3IrMAttch9UbboF5Zm90XNxZd8XvmvD5ba2qs0OvceBsauWgPV1vukRsXJF2W/Px526cR+taR0p1JGPEcoKv3BvphE90oruK6KMfRi7iGV77pFt79PBS4YY+o65Ul8m0CpQqEFJRhVZWpl5JfYYKQLTf2p05wjj1gZ7uhIs7M/qgT3WsGUk+C0ppCVnWrASaFLJViC2IBEaKDxgjpdjAPun2Xj0tH64UhEK17g9P6Z/nndzM54iq6kXes+PIRXSmbwASBUxvQKh/5OCCbXyheflbNxgZgVB8YoDldSjKuQqHyjdwEumABZhIBvq21ItPOlzEs1hUiCBYD+MrknRDaJQPk67+ZNJKEupao5GVUtAs72b1VqV/zErQV1+9cPALgIqDZkkJ9jZifsU9rYlO8uTtXTWVPyVlJTtHj+9/en887LP69+r6iZ0vej3w3M4MSKBsJtMfFkSZXBFkX0WardAkyIDrAHnzrdyPS2U3fkVbR0HdLwH6cNRwW9cuMZgkvI/zqRyAR4MbGJaZmcrUaztOmWbvRrSTJhER5pFcmrggn2GE5IJmP4bXBPGN2oCAaw9g+UtVa9ZTY59VdEhromF7MZ6mMYVxD4D/NPeE20oyr91cJ53Cl5VLViG2v9UCCtrp3xUIknBm0V9pYO4yQJnYhFUurONEubVncBES8IkTLWSFk8489v8d3Jy8T5S+ZT/l1rQVFoS2zpNFLdp9bj4PasO9gCc1/lsYbxCF0WgApaLiidJ2EA64pewerqv3UX8aBdZ8fbnMhbmTaMhZaeLGbiYj54ADdatkXHM3TVqUWkpJSokWaxgNaDS8JBtmN30hnuJD4FwLfsxf5ePGZe4AmTkOzfEf1K2j7ROJzxVfeWObZpWa56nG61hpMR1l5xaZiorwEjPnG7VVZRabCosUcfeFujZr6sMNfukSw8zw6PAiiXhTT2YRRy9Znau6m5zN9YHY+JrcK9fWOJ9RuT7JWRP37lkLqc9WO6+vdTqdj47BXhqy2eJ90h17e6qpHfn5CXfHWqUF47PnotyA33jaaH27VPkJ89kCKEQEypVgsgUi8gJJzajLVtUpIvKEvPfDANWHYNFiX/BHkJs5TkPkrAII/KqgIlRCvVoqIdKoPG3zR+yneET9bNed/KosIgv0O2Q54k8qeYb0+jPzqfXyuRP99g8aR+cbcN7kkryFkjdYNPxrAuXTZiVaPBGpzb6AMpxKM3rxXMT7pKcuAhnRnMmuSBujiyynFupd50CaoaR+0z+IxADpYxyTNjM5QPmbHEBQPlq6Vj63A80RN3UG+6ACImiDgME9w3NAeOFH2/knINEihJERd91Ob430Pw8GF7pnwH931wdp0NLyorz/P3g4I1BbVKtUh0OPgjgURdwuSehHhUC1rz3MfNfF46+8htpiSjNG82voEnuBvXRmKrwICy9dlrvoP9x2+j4edj2E3/DMqTK5nXqYE8Wz57hJP+gespQGzQ/Shg1heNfXS3HSTXtKY0jgZIqMX8dwRC720WkVAbfB+CeTmdg57QUvL2lm+8YQqgvCtDl1q+aYxCm+c+UB8p91atlJ8odMn5dus9WXN7/+OV0vOdstlcI6ksYOnCAk3mq7H5Kb7RP5TaWTQzG+vPsI95JSBWaVsPhTemllqngOUVVmAVXqhe8oiGan8UAlYwEvN4+X5OHw/2ZtbKRCWaQMSgTndIhyhjIGfvYqfNraw75yd1/fISk32Vw2J9GXCm4/YlPSg61YpqvcXCIlFzLApi1Y/N+roU2lJ9VcFKU7Nc0Wa3OKzQ2uR6SRPrqejs3s7pxTvzDPxZnIAidd1QFUTyGNBgLJOpUmSvpjHWtGPUTTwMy4QIkWLFNDKJze4N4rozYhiaA2xFOPBIgXe6iACobzTvBIJGBzOIO7CNtHZwyr1801MqUXV7FP0b1ybqcfRdBN6RfJkjRX989kGEGtNX5HVFX+F1zsQDNU+yCwHqRcgnr+08TRwWeDfo3juz1dPkxORjoO8uG/QY0ewTBm7+wWf6ormjr9t4jTDO0bvVwh5pJ0k7Y0pYD4zljH4L7SzYhuUMEc2/3Uicuw9MuSLxR1OFYHauWN4VZcQN+LsbYT///Z+NY5dP90JSnis8ZcSwsZCl63Nx36lOj0Dw4lRcSVq5c2A+3tz8MukscZidbHgR0aeOCn1xXK+VQDtT+/DZpP1fkVsRAYn17UYmJkUHGmr88Q4BoNSPi8uwG1RAUdIvINi/dfKqPy84tIF76CRL9ABQcu6RrYeetJoc8TkmJJvKhKravd/Sn3qKv/czotyOtBkRFME5pknzBkt4YkXvCOWcugj9ERCkwyEOvH1MNM0i2eFBYtO5z7vKkpG/XgF5H4ejpjqq7eUd3oe+nuN9cXN8Qltx5ien/OwzbQGWvUwyPEtpEOiqD/21jb4nt9127cZmI9S/7Z/b/CJZd9jUkJ0FsKAUShLpx2Wxb3/4GKtVFZ2UM/sf/w6QOEOTTN1rRmrYlGX08n/xZWbk2dOxPM8YO8oMEeXrsG5rVRWDMN/Obqmg7KijNXtk1dqHuN9uTU1r21z2r3CsIgozdu8R587BvNFh3Lgs0uIXcYVDjnQRu3AlTQYYw/ikTpENQ/BtJBQwO3/qtcMswHbmZMf0NdR6G73wP0YcJPTev2mVuljEoEx/XMnJRSHxdWMWbH7DyFXfqGuOaBdDTKYLYTXDIzGioYicnnV464e0BBAtoGSZcAOzwsPavdXG1IOeG/m5BolkDQhUAEVO09mMRWkKQbSXNLcB64UpMjmx3HFnaR9L105rD6ptBqP9xNRvftaOoAaVDqRt9AZ20jNqrtvsijh0hztclPwBzHsTHCoWk2FxM7meys8vJcD5hZlds0l7+3+Vs23akZdzYSO7tKfPx8kXVUmAE6m0BHBqSuQ/IRXfaf1UIhEsG/OTltvrOkPbMSAqOhqvPFQ4Cx0TddHW+YIdLxefJU62UWycFLJQSAUB5rkM7v8r4Wnnu9X3aYf7IqpVkg0nBU1vZgmw8/BL+fE21awAjhlrbLKGHJwXPr/Z7pg9NCLDEo54IUD8G4FdlH6CEu6ZQdPoWjyKjUEJv32gyyJ8LzvLvm43cOOYSAkJTiHJJ1OdXC833wTagwxDICQ4LhkW1bjwSkYEs/HAhQ98zmHOtTlX6+KdVDEFLkNvr7w53758+cUek6XBQicLfwZibneC6xfyToCSYdNL13jv/sjS7Fye48H09i0bXLi4nDMunhmaxC80eHzPmcmZ4+PPdkolKfWbWAunDbh9swPw4vE4zkrUjSHD2UyeP49S13XEvziw2QEILmb5cnVHw3/xjbePAwX2LFq1xn4W6Ldc/dKRJJMZM0+oIi8d47Nn14AciL2gHf8T24Z45aeUolYbnSm4/4w8J83WvtAJCx7Sc5iayakhB/TV6IBDZTODaqqeYxW5gLpAMjEAwagjOHaBa6yGWNuU8VkSyRnmNkeIuyf9Gafqnycl2QzAlISKIZLuDyfbQTHxWqbGo2d23NCZKfA6QSuNIKh/XeDgoFRyW2qX/v81MkCb2pvAgTkbrvFx3mU/NzXlX4YY9sLC8Mf2frwhn8QwInKjFicDkDshi4KB8pLHzBYry7hPIyuBZ42xppCNeKQnqDuwghu53pwXoQ4GDzObozqqTXfm6+XgpiQ8hcVkKIKEbNbTGyw2wN0kHvBZab3qwZLGY81btT0onI5MR3NHoTkvL6GQUxq74ijHQ5h5LSfGEv0zlyOi3s277XkuJk7q8lmgJ1CvGLnfG/DfsRTJAr8Tf/PaS82P3KcjbDpSG6MCzFxSK+8kDR9Wm34XjL9icLJhfSVttnfOQoi38/+jiV1mV0/5RRbwvDqPZ0WwqQl0O+tDncjWzRopQ3C86Bc1TlBsUIUl8HFnyDfbOgATQqt/QKstdBN+C2H1VO47mxLEHW/P5Z85ISg5tOzP1ksVAuZo3KjIHvwoyerTE4LUvFfbVDqCT4DDjtj/yISGWslBJ5iD8CTrYVxRTGLhUpxcwhp97fGPjM4Gn2YOmlKaz5vlyh/kyJDsQFr6IovjI3XaJTRudoyP0HaW5UH+8R2ia8ge5gzszrEL7FSS7Ba3N29n3AWksyKaggHqlxusdMBNZLa71R+lmMtUM6Wz5T5mKI6xW5ItU7k9nx3zkQ/y/LoKRI1nIpFDIvTyOFfvvGPHP9WugJdM/iulk5fqUt6pUCb3qCX4tPTU+1BwPK9Sl5Tggko6jSwGJLZY3Frdw/Dsd4QdrID9rM+Oo/hiWe8/jpy6uLGL+J+grSeknDPE/J8B/x1drMH0Zo0Au7R1cWtBY3yqTgTpp46nXkFtZ44yh/z8fg/pR4atD7NeC9Y1DlyRxupuHHH6aeoMH7H9wD1+5mkiGEcNdfS80V5pY798D185kYgNDdzT4Vj2orCbUbGFukWcGI4G3njRcb1MvqsQWKWgNEbpOz1HPm/M2kvZmjIWy19XcLa76/dTCTGogUs4n4OTm2hkbQkgbaForf9LGghRzi4RlByS6ekTO+FnEs5fXT0Lcf3zUiKsz+7Cn4ECgVynUn/hb+veEb2berAsyHMqRVi1mFeBzOKniD1sXlYkRmuq8vSj+HIYIIs8M/r3ys1i/D31Esw11aF++pcM0zA9P2XrNLNbg93jhAckS2nUw8ZXpPrZwsyWjJquXWZrVklJDy2p7pKThzp8TDU9pqDahwhDx2fewIAbeOAg9Xe8X1Vi+FLwHwrRVq65BIYL1RfdAHcQLEgH9YL7aHZ0ZkSsOo2DmcGmgcn7mVDHv/6+1yCsP1YkW0f0Vx6AvWixK1X1l0xUVXnFp2/v37tK3Mgw8zCZSxUvxnbMHzq+Bq2AiIfMee2n6bCS8b3p8vpeGu9xJS/cpK1PawMAShJIwUq/zLUxPuuTIo5Xd+Acoi4x3aaQVfXrti7AdX1iuEIoi82XGwpmvQEi3ODKHLdtQPKQM1wMl1Ak2gcqh+h4weIs60RA921Rzc8QaBIqFCXl49jSSq4kEYuVVWXR9PEnUG7zLRw2xlqeDrp2h0WH0woF+HwTzAfhRRUDooEUHku3qjTwXSB/Cxz/Id8tSKwuzMPIsxI5mptAINbBQ3wsdl8v+fSrqbqG9vUrPVipIcgSW1562q6vURV9xIjXc1i2BecNjIdsl4r/lnYyX7SBIj941nZSQw0hoyfMqiNM3WbzFEjYlP5ynUoPpH0atmoHtXPc23NiRKbOyq6aypVs8alpzLtI9VL5qrmtm7fn37kPO1ZHiWutrC7nKqigo5kbfZqCyPCaxvmXJTotrAlZm01rSw4QHV8CgyMioZGA6zpmlNMq5BnWh62YZFpZbAYlB0dNHIft6GBXpVUZSymjvBH+WuXwIi2LFGullP0V9KLg/4ACADifcIboFrAZdC+Xeio5cKQ6wepi0MLAz8dw+KRMqa6rgw48iaI39YQyC1t2PiXwql1XdaQqABmuY2sASsz/3oDYjp8fLg0yqdOLps+4NW4TW58pM6waYdrBaxi+zT41RcRGOajl1OSyrsxmgNIcXlAdeS2OQ6YZIXZR+DURefrTKutmXReVEpLsPZQXM/4DTpgREKPBk85sabz4eZhMzWRuSlNxZxNzH2UZK8hOtIdsS18oDQ4gYa1l2YlnT5mIlJE+HU45/KXMSMvPDU/LnDPLXAOGqRzFgizLsDcGclaPby82D+fn8NUr0P2Xi36qO+DM+GlcxizyBPTmu6ffbjZB9b2H9FHl3DzBpaNI2RUzKY5HO97DsOVc4LSHeLz6yeY8uy5/Z07NvTEfybYkZd+Ad0xC/lwAd1qESyTZ8dwM2K1dwDff71Lu7yvifWcnE0z4fG+a7sutG7uJtlDU8J57ae3Dzfo2IGObaZ3UqLpjGLGlZlePZ9tHvp/iznuvtr7v/O9PDzuqe58OOJgGz9NokErfvgQIofQv+gLlwx4/+a1rXbGpil4Cw8xp/un5qqsDhFIojgI6eG5nfzLGILD0zunc4/duyKVt3zh06N4AgUiV7k7gLn98Zw2Kk9q93cfzowqwd3HLInCONu2IzRBQF2YEB63PW49MXYeJYb1wdNL4sOMxbo/KpFIuRN36b1/QPEQxfWiHpgcNGyyXtyqOEwcKDqY+JjOOh+uVPEmT8hIpHUcTF6p0x9MyULikRI0Uze9fpFg4PkDrbLQ2Kgf/2mPhAtPf6EyVirHhxc9Npdz/OTQ/6Ih/6Z98NHvZbBnhoAA+/v5bUiIdJEx96dI/mRfpW8Xt+8LM3Izr2JDmkItyLv3nugH9nEGF/KGh088J4CRaJKiaGRrw00ZwR8zPk4IyDIbI6prvcViSD1q/3rRllLx1mNoG9gVPXEbLCXG56oRkHEFtZLBrqTKYjyLQ8d6AfP2SQfdoQP5X48d/1rvcH3e/YzmvczRlVPDOV2g/mJanQA9DewqOu8bv9X1NWo942pNgcVUSnvDwyOgst/+SsSCDqevGSou5u3Co4d558o1BT+KD3+6RYmK6/XFW7P7tCCzQJv3jeRKAD2y+XWtMATfDNtQqP0dA8tSR4/W6Eix4CBGf+hjuztkP+Y5e+SkLYbPGChUUu498cUMpOFgvGZ5TrzquWJw5+vzmJkra5y29gbXJDiYPJxikVmUoxpvVK9rWQBm8dDopaRsLf3OZs1bF+0ZIsydx/YDyplSgr7eY0kXZKmMRFnrZf/eFtjQXbvXvcoyTvMVhO5buFCsBQPXAbPQB/NY3ejhcIQltrCdQkj/YlI+BpiTTiy2DJthS7cVipkUCzueq0B9vYJLZPXo9nYLTpEIIST3k5sx4isQqvGl7LgDIZkvseHvGVXRkYyvBa2zQG2lQvb2uC2SVHqCrBioVfG0CQQmc+eqpGke1vHiDMY6pHklQz5A+GNHCmiKxJn/UQhKHwafcH5OjuLj4l2f0v1jl4GcLdTbOanixcDY2DVxD7waDmNGx1oCZ6FGQMiGFPBECbzqkRhiEwWnf30ytxddzuyv46WyZAwURVUcLkABk8xWO9S2qPTrVGDLS3qnWzWDnW1k8H0WJ2lPeUdiHzHOP3dtQTkculxNvO4VCgE3dInoGWAjxcEQmELMEkHPwczW8AJkyQ/ZzRLs8wfbOydaXNYnVboMNsQ7BaGCOQ/BvX39+59udd9eoa1t38W8fiktSB7A1GdPUM8pXrh+kK1mvb/JIHj1Y1xzrhjRF4ihurn6N38lY9XKwzxyvXugiBTIm1HTfzGmrgRYUS4cF5idDufx/Ft7ufzimmJCf+6uq/3jTfAPPJQmu+f60DksHhqoB8hUolUEENwuYjnkACJ1K1TjvL3DIABxGdMx+ZX8SMipxbkzKFI13rMR2FWVkvtEa9lDWS6So309PhXHjAj3bvae5d3JreCEgOjccdo62yHtU0Kb84aPZFJULENGCoocUbn5dYbMvD66AG9m7gvi/2Pj3Arw0TYEGw/88MLMuiDKY9OOXJ8MBNtSEk6y3HQY+mh+6oYHVFcatrpZL+EJcboloqkaQs+NSx0mu7PSU8S/mZjzZrNtnuDOu+IuDDOgz/qdiFYXLosr9mmlDT/k5m1gkoaArJ3NiRwqlQBfxAkn/BRqkoYkpKY3BzwiM1LPo4sG6ELAey3+bf9fvZ7yhN84XZDPBWwAWzYiLObwgMev4DwRnFjXXKgYD02QadJywM3oVoa9hmGqiWh4wgX3FcLXdV5QYc3H/Wv9N1aEqTKeJBhrA0r2VGdZNLkB92vZB+2ma1mPMF5l1IoUGFOq6hIoVw6C9Or6y3yD93NsS8yPVOVXE81K2o/PwzGeOznpj/ZiKAucrGdoOI3MZoWJGYMbdKb2VocMCfBsQQXIp6S+EXZ3Bj7rKqaErpNYGNaCdHJfvLC9QXdLqqMTf62ffnDIbCYAcpFv1C5fOascqM0yo5AX1SWc06Wg/pCBPTqBxjYBI70BpHS5wI5Jhccy55oumDzyipGGo9+UwQppwUG0MEXN+5yHI3YDTb/2MRmLAXu7nFnTr0CYbQ1pY8x1hhzGBxcymAu3Qw2xa2h4xM3Gxli0ghi9zgxVj7v0UNePgtzmsDuXeDXPBY+BnbtBqYa7mDRi3NxJtOnpub8+eZGYoO7z95SE1TsLIYIlClJ5lTP711MJwrL6oedb0ptCIYePmZO8WIiINaLpWJXWVh+IM4+dJe5u6ncXCVu4t83RLlz3d1IsdsbbTwQvo7B766d8g5E7Et3NPylYmAPnq/wPXzoB//UpelezEV0VDYmTjXX/NsiELZ8vyXycnVjxry3y7uBoik9rwW1uWUrGD2s4NHlKdJf/nvxt6RMLvv1hK4iXsJBjInZ/PNJcWEBQ4cZL1USILtvQ7EJjKoAykI02Sn7J1CK8cbUW2MGzbmWPImNwuXTeV1YVKx4jw+SlFL+9K2wckHkB+KprheuL7pAH0cSE56/Eyp9Z/13admXM2Wcy5NxyT4w93Q5SohciSqrAsr9W8GhTXcdndgPPp1mmSew93pIiPiT2Wa9NO1mctCD2IcMJLyoS7P9Sjv/s+smjsJUbUFwJoLKMyi673APFsdLn5p1dpXQLaucAoMsgWlw7VqFgE2IqnpwF3y89sbPmnoCPgtK25adX+8kbmNUvySlMT0NfM/GbxbkgScxlU8Y71iMKZ/QLFUWdJj9P7jRVsoLq/3CCS5+S/qV2pSOUPIbnVNVpKGUsoNS5F8oWFI2fSEnIT3DSOd4NZtrLBnPWjlrfxmugorKdnvAPYhfdmihlq8XuJLA8Y6alhm6x12a9mNisPzJ5FxieByfnhrACl+yYn8kiRyiBIqITuupoUw6fRgz6T9wTcquzU4v5M0u5hJ3Yd9p6lzJwZp007TI9BTHQVPFoPKKa2TJdJE48iM/GXH96tujLm+vXm/jHv74PklFuX2EyX5+kJGWKLkjTQvS44aD4Gw67R+tuqaA/t+4LImeNs1b4y0Jms+e6lpcBPPxNBBXewTsYREIOGiY7M8YUQc6yTMfcyfcBT/YUJab3R4suP25Yjcf19aQNXyg6cfEYVZJnptws/zb3+Wbe4R0DYM4t722M72ztn3uHxtuzmYD8vo64fXbvQtKb2fcLh6xwG8VIV+G+myNPewR+m++Pn5NS/qXfhH7MsXaUarQl/4Md6LgwtcUDlWRfy6Z1FCOtpFVYvkKKuvP2s1cuIlE4n76YL7O/Hpx9bug+eaM/mJD8f1EFbApJUPb02ZoF+q9F2oVVC5JCwZKh8hKFuN4ayAt/hrzZcKf4ueJU+zJdWHmOwb7ObA/pS2lY/IhzyFQya8kpUPeC2kkl6rQhtX7a7bov2pwoKtMEBso5w0x/z4/VFrdvncPmOS/m3PvGWGnCPBgJWkB1oFEOb96dDfY+4RRA5szaZe+S8dNs4DbRA7PZiyKa57weFjF/4Jv7TPUodWWMt+9veGfWh/u/lmL2ScoTIJBYZ+ctXg/16f2n76374jED/mWOnz2TKsOuC6+10kKg2DWP/GxJV6H47zgmaMXDpevTtwA6/PncsZJ6aKolugpsPo0bVM4fFRNVPIrZS0HADn/f2QEm+SidQ+H+8r/TJHSCJLlJEuDiwMDsz8LLdY1bLVss5JVGG0zHU8YQ9LH0jeQ4W8qZh9sCM2P70qV9UxLkvbBPRlg9gH4/lrEMZtJjfrXQMk0LqKzIy2yIG7om77ceDJ7+mrLbVa90y8lCo4oFrQxSPSaa7Yvh0QKT/6MLDUkScGCD5uil2u7Aby965nJiTHX2j75VKxXFpDVdOypa9RSJDxCvZOFOTXSsGlx67bIcyHsil4Qq7n7Cqz8EMLyn2AUGzuNUaEV83HuP6eeHQGx71wwZ1h5yK1pa2LXwGWG5QmwipjAqcuMW+ci2k5N1xbL5lQIqjrp9s27Y4dTPpA5cbrkf5TtdzdGL1MWQ11U+7xyWMl1VuxM742NWvqVl7msBSHzOQNtT3g38rSWik8QVZDSAWHuJzBz08AnbPp+vmx1IkyeAE+qwOiT2Z53357nuGMZjoYbq5i8IyNF7z4r7qoJcKUujbR4cZkukrTMprOZ3LB9bzwq105EqowA9sntN64f7oSdo0+P0c9h6KJfKtZwGLM+6fuZgp2jM3eCSsWfRbLPM+cGbYzWzVwQCnYejqDvb4zuFO6sePFRbP9BGfH+wYmVPX8XGAF5A9U4T7A66hdZJb8SeLXL26mAy9kR88N9zhexbY82hocmyFye9kX2RaKN6C4ml6T5tHu1g2qMtUOi/hkcJ5o5LpGC48LgarKPZ9zOZuwK46ebaUxXW/uuLF8el0fL0xUUTKtRfF7WXNOwTqWp9Tc3bhbyme3ejJRE06mYWYibcS2D7xWXzHwgc3RAYFdjNzAyYHl32Qw3l6MhPFu1gsq6Di4jTR4PIwQbuMNGCv0mXTDpVVIV8fsMIfBsO6Dz75nsOcHj0fMSEma1vmZSmqnNyVoqfrPnH7yuLpGR4rUEHD8owq1NZ1NW9a8iK80IfNVrhWvVvkbQAm3Qewzd1Om1hMUV0NNfpBZ8qCwU2WpK2mK8G2oaJybqDtp6FzvDYO5S+7pR56WWRHFqvNuZfBEGDaNebdGSxhYXIZdiH+ZSdh39WpRKSwCMzLyjSE3bdQe/6wp7tLUF/plRMyGB5rFakEHuPXNgv6BqsvIjTQSD/hmGQn7R6cLjkBY8Gk30SJL7CAo2gckkaXmeJfI18d+k6ApdsnQZ0cKCTCqfxzFDigh1fKWpO+p/GZR3NdjK6WHgEqSYRG6VZTYdu0Wca4bIdwsCgnK/coj9ZxNncGqmfPzzqG+TdT6r5EZ7niRNhk1gFKIvWTJ9foypVzow/1o/QVpJINcHUHg9iW4FjExQs0A8VXc2uPlsKr+5zcWSlJRMOAa7cjjDucABDioLyGQ6/qtoyz81PBc/76z5q/ovKN0LxieZ7OfjW0HzfYkkzdMiQ+5+/JzNmHwMBEW2BQYNPV2kz6d3V3PT6kx11zPy5qwn4Y3vgKNAPDW2ve/vp9B8CEllaxJLfcsUuUiCI0fnWbE1xCeJcPR1OImB0kBvi7cVXr2GZFJ3wF05VI2mxFNdXqleFoAUFz9nMydrq0H5TzXqto0QWRN0rHTjuhMBvKJvCr8EiCwHGpXZOmFBnalOkJMR4QCOvLbxTTOZkPfMN8x1w5tFm8FugIDSTF5jAyuD7i6mb7aUTudc06oWgS39tnRsU2klPtrNLUzi7mc/p4fEqWwINoHRuHKvkDYwt6bQPSRY7cnAjsC5JaFNjWAS2Gu6Q/Ptk5OEVDi2oILevHGM7MFsia4PBnmO/WKremDS+Ne/56aWbfLm8rw3pZZODzlOMboZTD4iolj5vcGGYmexZZzg4lfNYCaVQmq971PRH0ATXujo+EQZMUdNC8LnQW8DjRONhsWAC+Lfiacay9sD2ssbLbO8sr/NAm7ai5F+zVWcNIMzlT8rPCWcKE9MsaTXcx3yYF2RcOEqouTWbutOm9onJtqr9ba3JzL11fOu6GrVB48/FfPuD00sche7Lz67J1OZuefsYuV2np34tDhwnX29X+BJ38AOhIWQ1kVoODT7bKdCES7n5sJm9JCEgYdQDVTBsav7JEY6O5HDHiN3fm/OC5X8Qo6xXaZwuFRy5tixJ29GqEfocwJN9nI15iIjOEPF8B+i86U5JEK6bq4kwcl1JkjmrlUf5bBA8tGYVGCurehep1zD3xMH+A0eXA+LB+nha/Lkelo8Sc+akA9gh1SThXV6Oegqb1/XXq4d4pko7LHxE+dfv7tMIaNyDKSid6F236+Lqmtg3xC9cabzTN/i/sF+wOgDwM/hW2Ypi3+r5brRZHdQzGkcZ21ZG0LgPT5vvrqdW3/OzxnofLXrpXUXVqKrfy5+Xv9V/zj9ntWYUlO/Bp+W/3CokoavK09QYmE1klg9uH5gNPcJxUMl+Xav6lndATrnM8btg4bOC5ziHqcpPg4EnGP/ddWcHW3YAXY9YTGmmuZP7wRbEo+fF01PDlgKhnDsS3+ls8xZngnsk7g3LCtbP81gqWp1c2GBahCxs5vNWPof+P/o6ipqAimUdKPBUVaA7U0aXrpqyTAYedVkfz8naxznNIHOrqoyVQ1unLc3nDOHW2iAWUYwdo7916uFjgxZHdfGuP5xm0F4P4AjeHbzzBl299xkiHqr9xbnl4PyybnFMq9biEQGjrs1jltQnRjsq8ZEWm0ou8kXfIG8fQU7orMJ/8whQKXfeKNiBZOiwfs/YTMMpChSwcBxRy9E/GzCCcJUguNJ8Bz9/3Bc4MFMJaiMBD3Cmj2dUveduNdujhbcn262T3Ob85k+6mSpYJojedgNIGnpseCLXHoaAtYVq/RGTcCZAIEgYGKbTRCSNpQJph2PjFh/Bfc4AHCmNRV8GrvbcOHDkYFxpvvnFmAFolu0SU7Di1m/6WawKHZbql/rr43P6dgZIhsYFjW9lFtmv7VsiQLVH936m4n/88kL1xcg4jRjaopE4x69e304jMpIIme9bf2dZuCw8sHDMw8KkhjYOcz/2ScC8ybBZoIMn2r1EoK2WGoCIP6+bjocpxx2enqreV7ePDX9mniKXVRkTUukqzRzbNK6mtramhqr1ZuKn8UoPGVhflEx+4XrC/YLNPhKHsXLx6neJk7NCSYYwS924o8sqqiI/e4yhkmC2R5dVg0/eDnVNlyByyGyxkbN/jWRZ4ImcEEwWzSf/eioRl06D0V1dQ2AchEKHoqdIzmT2PN9l+VW/5flBJEb/e9gzDEQ5dBaBRCB2Od0zARlOm7Wmi3ZXerEHAg/4dqt67YHUC4C7N23D79BFkIUv0nHnNJ2SkdXbEAttiRowuifK6Y80lqjHOC+WOrCCPGOM9xo4Qta3iVoLLq7fYHClv3WskRvDsuTqN7ny0StWfdLq9+EtXTU9/48U/ufbNaLzilgD+aJ6KqT7vpXp0mI4Pcjbq8KZQrEPO6ROUR8T2wP+lLBrRPW8XhaOeeNsyEqKZt1BNTI6XQ+mUDaUFY+V4H+EDs/bkEbcYTLEwuYq0Ijbt/HERgU1IToX510V9FFPO6RbFZUkrOB85sMON7ZDs+UyzJZL/6zKLq0iaHm/mMPSse3vGAxX45vLev6ByUVPX+VbR1/Cex0o4GGMC6q3+CVzMlhuUXU7GcMdHnqHRqR2KBI/e+5eApNFxFbsdKy5yCHL2782FsNBqZBOPht3lx1ir0vBtmjo965ERp+oSRCXuLmZ1/XKaO7k8z8IsqtydVsceOBxWzrtn8DVQm6HNGBA43ixoklzNTOhs5U5pIJkO5kLocLugpVSekDseRIGu02mAwpn/tjcMeNbRy0Oh/0aFovbjpwQFRriiw06WqFB8H+mH20N3uLQC2ak+Ck24ltiVGNdLRZD9EyULYRZ82/hEBAoeiRq3UBF9fvSjh3pFHceHiFS9oXM6aZKcxfOF9+Ya6pCug5VO0GTpxcCo5zacs5ikXLE1aYKhnMWbEkh76chrmi2or+q9p63nPUy2dmj9BrbuwocADOUhp9qdWKhOUxu5MMz/X51k1nvdbF1Xh7DcXOBfN9iTMYta+fvxYu4/lwfOQ+AQaVBH3EwZwy4IqIgYla72IJUo3YGcKZ9MHdhuaYm9PrI20BF4AT4zzCKG7DXqMSE9eklo4JVlNC2yUobZFsbOqk8KSf1xgcxOhnMbpT4D5q462q0sqcdCIR1V+DotVuIzwtS6uICsS4fDwL4EvxpbvzhKsdgaSDSQC/illyyWLGAPnnxWnzRqPG1EdduFzc/xGZEBrOKz+GfeTdynwZuhYhdbYex29hKuV94wiTUSkLfoTwSE6/5PHZ5P+VetAr72SAfkDVlGNncb3/wzDOqvB/hGMTGPPa24uNzhoARSDdNFsJV5uGP529Ye/LPgUY+jkklxL8CVnJYI4AVjW/DtjP4jfdnM7b7A6WjD+fokl7XrhaFC0v3+UrP04Ax8/wvOITmQ9ljo4uHX4WIwMYKYl1df/gbpPl9afdAscC8VSX2NiEuxuby3krPUWFO5HpYp+Mi5mXSQvbW3iSpB7BlfnBUHXMUBcizd5CBHLx/Rhj5vd/RCY2y1fPnAmzz8ZI17zfQnzTqv15TOhb4luceQk6YCrCI0K/QAohiATkXKH0C0GBdQbl5aP+mjrfMYcnYzJLT0ltmYek1uI/vp/JwPbj3MCsX7VVO3z/x0DkO5bwo1j4F27ojkW0IwNpHICd0mteAkilacsI503/Kv9KMmQS9nEJue9xG+vakv/Xq/DyIPujHoGAEll7+PCe5zFJKv87IpPjjqVlNNQma8tOHP4BOnFM/Z1Rd+TSF+zBSxcSqkkzTuPtP3GPmsS5SE//CorULNnkB9mXNm0tomlL3FivGu/DaKaNUos0FZke1qyV3X2FVO6GMHpBdB90EmeI0k+3W39v4sl5FuTpndbwO1E9UadbBppmROkgovdKl2cHpikv5+f65/nDgo+5JKgXRxm9lhiKAiHEA0O6mGP4kBoKWyOWOjHcqb5atCU1akFEt0nJwvYRofWDs+FWK41t4ZGbRDJ3kkWlQAK0RX9YwZ5//KlEY5c7fC0T/7oczkJQRf4tCF26wVYdTdgHuz3SNcuugY9AGCCdOHPAduuuq6Hk6hyYVoNjZzmuCemf+OlgT1AUm6COToTl5Wupvxw+AuD86N5pmruv4MX8D/P8ZqoXkiYGj2BY7i4zCEqGq11ZMF27/II4tdy2xOS93Zr/FsJ1yfmxX37e05/rgLzVhzZJx1unIddyK0Phq7uysZQVCZllHmkHyNrU6PyA2ceufFtPYUE1Wp2XKB1JrAiBHmke6VGbYOpgY0HQZnMuaXhq/HniXKNG2eDboILeOT/9RLtdHwbXJQNrO34Tp7P9kjc5k2qwHm6EZIUqbW3j2q69jbbmd0PFxe1yVxMxq0yesgpE5/lSeYLxBfvJsrKBKnv0K6XeHHkKI7m0xwGJA8VWziMf+SOby6pGsPsqYdfzKiUjq70rRCZztne6LKunO0ua5pnltHg6pT3dsizv9OwvD/fPM4uOPj3V3HT6VE0DTUVZyvjkJnulu8u+X17uXPXoiNf8C6Yt0en2hchFStL1LP6SMUCnOfc7ORwnXTTQ5DdNqaEf21TfemeaPdyQW5ro/GO2SFYzO50mqprgsJ20+GxTsq/GX7y/4Pr++tbzsekg4aj06BH1Tted6t27dvfTNEtMzISLcZO0hmMrec3PSXcpTrPBPo0oiK0ZelShA1pr9hEvTy09iYE1xctZdBAOZGuX5v+E2b0LaN4cy2zRlebD07Q6VGoKdgZDBXxNhQPAMS5NIyI2iabPwZNTvUDhGqpj8t7j4s7fY4Fy3ksmtcdVvyh+cQEbN4EFwl4PKvNlJUbHnfHbjDd5tZt+I5Gvv3EiUeCQCH+BKmBudRYIgQlnF1x3+N0DAuBYWvIYwLg4rFqAaVf3PZd2XO65mZNCoaZk99xShFI1R32jatzKjqDTIq6+6Xy8idJyZPYJAF9OR142wpdO0LQYFssAhZLllBV5U9bP7UGhj1LTVdCWDQVJilmC64EU2uUww9zc9gzKj/yGsMs0ZpEnnJvTma9R+vCeEd3g1oUWjGDSePmts3OO/l8zXOKSREzcWePCSpYldSS2Y6iPpfioB+0TtwALRKAfOjOKePgDuHyJ4jzopKBIGNlKnGrA7pKoRLdFmrN++1DYoT0mUK+y9ZeXsR4KUTK8V75sRRbRL5WjHYlSVyfZVhRg3WSY8NDZ7W+UvjoO6fnjC9BWd3/W7sR54twDtEk649vPBGZbGCPMZhbQKjDokzS82i2eejDarqX99E9JXmb7vNxeg5FwIHxKrakA9lptGznxuA0l1KxqY1nX1CocrP/77b/mT8pcngL6Z4adbC7Y7WhThbGfw5BN9/BKLi5MCvL92BB8tNYRo0Ky984UsRPLCpICfIlO63ZtQLLf6xXIncaTA3lTuy9N2TtrUk4KTpmwVjz+Z+ZL8Ze/xJFxFEh1ef3aDPZ0+/m24/3aRuOSZHbbPtPrNy6zxw34BKI0YyBANNn0gJQVJvJ//1vTbYWJO5E8Jn0Sw1P2QyAdvh6gHT5UckVdflvoPB7RK0Cv/vl1RnmBCch53RgyJ9nGoJ16QrJYhXiy9IzkiG4QUk/X11bRpyEwLwN8fsL305k7sUvltNJ/CskBBnYWV0U/MAyzmLPKox4mD4mnEp+Lnyeyz/zvwDng26Mk+r59DRuvksU9wkguawcQIaBqHjtGSuMeyqpw9hp71H0V7nYpwi7SLpA7QAF7KjFPoY0UyOqbNpA4lbyVoGITzZNlcUks7pGsksEahmSVZ908DMLOY/Sq+aKieYLOOGFT4fDihpRmcUabcy7VWB2X6lOCIHTYJzw0YVPfwwyr7a1/5vf6ZiiKg/rjrHLRf5Vg9Ge/aGCBO8XmP1gma8TADz6qAX297F7O9bnSn4WgZt034DqLuUvND4F8RQK4fCFEEdEdvwhaetDP0HnjE3Yhdhz9s8+6kSf9u/YF20wagopQRYmdamnNSVKScDEzDBOZ6Q9JIzUbROwY9hpjhBNoQAejVZpgGGSK2mNGx+xG2zC+09IL1PyG0QpNtJWbkE4dKlktzBSOf9j56LdBO6DaPiLcpY7IBgbqIzq/+lHTau76Lz/dkQpHCeUY6Lp7nk37CIntcJqI0zhVYpDoh7+RkcHKa7sSsTNP/sczH7aoAwikw9Cv3q797tWN8M+nlxEUkkvLD8wZviwnleuJ53Z5pckYvUoQs9rM++/kYYs6ms9fXBv5zo67cc1j17t0kGdE33QB9i+CmKMGz0COJ8cvBNqDV5rmxrRitQ3F9mF0yFuxxQYcNXHX+0Z3gl3noQ3fT0uSfu5jpd0OJhm43JzqvF07U6TD5f8DGr58Cnj5m1NCycXg2RF2KQ07g9N+W5z4T+5ucG1tTbaxgrchKT9XOc7ME1SASrTXigYEHKlNPtvHw3qBxufhThmCbOyimV4lVq1B+6xIbu7DDBphbGpDdlPnywn8DFhmB/P04AQFcw8/scsVAUHsP8XPOevZmXZgpCDQJ5/FzOMGB7lYyuAEL2lz9mQH1Py617D1gxlJTUzsczpEhMrYw+9dzf8pfHVXMz9mri54IHvBnYOlB6pU7D/oZnGzwuvj966m/M49ZcviqMySNDb21NX8OYSd6h1srEpz8ZAJeOell5Z49JpMK+1Vfu3+7fC74WS7gpJ1dZ8naoSMOQLO5JzO0Zgwl+8I6bxo1SJkX2a2V1RloaIQHsvKD8gaKdg5jO6Ufl5z3BlYHzlA5vWS0YAq3xI4R0dH6YfY5BmKqalT5lFyvq6n6ibgKaeRq54LDq9xl4LBwxz/HL+DjgoiN28HNGw2bgFfN/ypCBnQUwoDS4NkJoz4lpGS6TZ2q5cy0hQErkgYTpJV07Hq3TegV55fW9r0WYbqzyKgOhQSKLYfY+60vTfEEVsixpH2qM5oGXlrn/57K7R8zZ3QnPvvV6SEh0DYIVnYGQ0cbPHULmlaqX+UGaInvksUVVbyEraG+CRzC+SLQS2NA2+6DCRdStD27IECFieRBHFXsrd3098z3sHlKyRhbo6CUdPoGXB2ksmYvAKuSi1SK/z+++fi50/feiWQiTj9Bkb3N48oBEhsKHKPfpJUmRUxp372BQgTEgSZl7MtkUmzajKYtMa/VAF+Z10pT642rheNUOtQKNW7mOznVeWjlaCKKn4LmKm02QZ2yD0EDvH5BiOVfg6jLOTDiSnx1H1MX/P3+vVgksGc3LMLhKWGpjnzwHAOZ7CLyEpSIY8fMuhTI0jNYIOdpEtdGFHzkcqfyKzkpCTSubArl9Paw2cCd2oM4C682bPFuNru+aDiy4qnCE3v8r3w1vxbQUHhx9lXAGS00M2ZfzBTxDsoZ02pQ4B600hmD3Xmc4blrl4WLyu8eIlzpBvgZtzoS/CjmMd9rQrV6lhxfk8xDnX0KFPIo5H+P4vEhkQTH9A0K/D+CcUWOL1hSjz1MsSUaML6sPrYOxIKvqlVLzI6uhRQdVF97NoxIAUTGIWHCmkOkFWkYDLeEm+FO3a8cH1Rf/WoQ03jkogAutFSzWoIOVbr6hX7bC/gLO4is5OAvab3fV0NDwyzhEl++eUL1xePtXLjrxkC95yGfMH66eaQzAdPqMInpsRT13k5V+rnOSU2BNuH00iozYAA0mm0jNrAje0cYzOlrszSM4oLHPbUOBVCCQvUc1YuWdg7e3plid3sDmltwsnC7LQEbxfUQGZs2zCysGNGKiQrZG0cW7li8aL5M0No1PmhBge657dURfOJjLmN9ZWlOUbKGeXkjrHlfTEQrUWOV2f7QUQXy840RvBgWPz4hpX97fFuOkxddV6aGt95iBXLeufNaVJA3HF7moZARhJJ0yJCJEI2jIO2NlYUT1mLj0hBTUWhw2qKCPJk/ShjTWxbu3rxQE+DN+R3mPmd9bnOjFDKoXKybeakBCns09PeUBgf9mRedpopgnYEEmvXDHY01rjhPodavXLJgrkzwsVh2tvqiuV04v5tliR9pFpCWtDZPmtGaYiIcdflC8NB35uG27JVEgJufOsCOdPjqI2AZRMcGaUIWrgMCAEEYCS/763yxxKX2D8wF/QlSD6dik0XDcKfU/+pcX/0p2YQBhAA/MAJRijIxz09jd5/BNujVwHvwD8gDI1hGvQPAXkACGQDwCsbpYXPQSqKzigDKIkkHAB8+BbQA9eV4IEeAqSbIwwcWaAQiMxbEAQ8XYjEss8HAKAvAUbhcnjAEQJCRBX9BTDRo0CiRg1APIAK93z/e7EPAAD4c8r/W5QBopYC1JAHWCQP5AEIWsDqkA3v3zgXqQ5iJNINfOFboA+9o9GXILK+rnckJQfobDKsAT7URhDlpC601cG3FDIgBGUAne4Mt4Jztv4GrFhqIgNwqPNHtJGhvtVfR40A+qiSZkUD1iRCcAA0qjQrMSXQQsco8gBEbnUBX4ICKHz/Cg6wxFWIbAAipbjtSD1fpJLUb6uTXObjOOY4cEP4FqRCtjR7vE1Q2rkuK21oStLPjtpKM+VIRYKKIrd772/otQ9aMvQoOYLRKE/QG6AweXsNsuGClJC/gSPojKAYNKUnXqKGA10Ar1l2lU5iPp2ezyLOmsiJQYDBt4WjGaElZ7sLrSd78AORJHjaAqzKh6jSoB5SFoIEmxRY2tfpBKYqhDlZJO63iHCROXvAoW3MbmQzk4zginAKWA6jnRQBgKvPYdnCUpVxM11bzVk5fBtwHMT1fRyC49hxKKOf4yhkQTmOyhiO2TTncex2CerL5dDmTVlCJDlT0EgUDeCCcldBRCjn0/xLMyxbAjU41cMUWJpikHATLU2fztrq2gU8hT8yLCalzK6TwaGlcgDDpMw76yrSLFg5jt/UNzV5E0nHlRUN4irTDFMZMjwKC3C+ugwQZB7/eLo0cwFMSX6NGIQFCjNbm1o2CaepQyCiLltIlxlUM1Vcl1Fusc8r3xiC5XPMTTmAB0NAYaqBk4Aw/yMF7ry0imuz1DnwKB0/8HnyM5odA/IyVdTAgC85II8nBgZg/NS5g8LKM2QJPVf1Nae1RDAzYxBCpZlcxVDhbDWeqQeGMWCAE8NDBG09EEOSRzr83F4Y5GunHKwAv6mjlwGYERhdUALBOZpFYXDcfNnYgmM+4ylDWEwpmsGcV6GZMyXGkQU4hOw4mdf9oKGGnqfjleqU3l+EcYH13gEGk7NzcHJx8/Dy8QsIFszvrhFRMXEJSSlpGVk5eYO4stZiPwbqU8evVymUKrVGq9MbjCYzymJjHJxL8PgCoUgskcrkRsYmpmbmCqVKrdHq9Nas27Bpy7Ydu4YS51frOQV9OAKJQmOwODwhrYVEplBpdAaTxeZweXyBUCSWSGVyhVKlpq6hqaWto6unb2BoZGxiamZuYWllbWNrZ+/gaLXZHU6X2+P1+T0thGAEEoXGYHF4ApFEplBpdAaTxeZweXyBUCSWSGVyhVKl1mTS6vQGo8lssdrsDidBUjTDcrwgSrKiarphszucLrfHa8Ly+ZHhzwQ6BAk/FAIrf6lmoE+jOQxHRR6xO80YTQ7YEUIe2iFcM7JvTibKwj8IfrCiiOaXb2mNW6/B366zHKlUbCYgrLSJzQJImVQ2LpswoYwLqbSxcTmpYnKhTPMEuCh/b0awreLa3+NBonzS/w8weHKbCySH16hTRyFMvFX93pOgvShw59MOOtbOoZcFNaLSxuVDhCmLTlXGhbZxaQARpkwbG5cOkAup4jJAKmPjMgFyIbWxnfVyETDxuFQXfV+J2gdHtLHcBiGVNjYuByDChDIupLJxuQAp40IqXZ4Jnyf4vbT/TRshhNT8XeEKlaTlMXmFV3jj74MuFhDxdMcdgvHvZ1dvkbq0Wi42xupMTIgZ937nFN6WIasxqUk0YSvfqrTpWJf9gTIupIqeRBAxKVUpSSnpKE8autN3Io/rIVCDcaGNjUsESBkX8r/aamA5BSbtuYchXJ53CL68+BfNhwHdeARAEDC/OsqiQsZwhoeeY8YzqN40YFIfVwL8ehqgAJgOy+GQLfeQfijXWqgs+W2cwsCwWe8gz/2w7/jOGawHQIp7pSJrd7P67iiHCjkBp+D7gUOUZYeR5+FRaiUNmEw=";
