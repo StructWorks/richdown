@@ -33,6 +33,13 @@ const {
 } = require('./src/host/wikilinks');
 const { scanMarkdown } = require('./src/host/markdownStructure');
 const { createTagIndex, tagSearchQuery } = require('./src/host/tagIndex');
+const {
+  attachmentFileName,
+  attachmentFolder,
+  attachmentLinkPath,
+  decodeAttachment,
+  uniqueAttachmentName
+} = require('./src/host/attachments');
 
 const richEditorViewType = 'richdown.richEditor';
 const legacyMarkdownEditorAssociationPatterns = ['*.md', '*.markdown'];
@@ -1804,7 +1811,10 @@ class RichdownEditorProvider {
       getRichEditorSettings(),
       // Revealed before the first paint, so the editor does not draw the top
       // of the document and then jump.
-      takePendingReveal(documentKey)
+      takePendingReveal(documentKey),
+      // Pasted and dropped images are saved next to a document that has a
+      // folder (see saveRichEditorAttachment).
+      { saveAttachment: !document.isUntitled }
     );
     scheduleGitDiffUpdate(document.getText(), 0);
 
@@ -1943,6 +1953,15 @@ class RichdownEditorProvider {
           type: 'wikilinkCompletions',
           requestId: event.requestId,
           items: await collectWikilinkCompletionItems(document, event.target)
+        });
+        return;
+      }
+
+      if (event.type === 'saveAttachment') {
+        webviewPanel.webview.postMessage({
+          type: 'attachmentSaved',
+          requestId: event.requestId,
+          ...(await saveRichEditorAttachment(document, event))
         });
         return;
       }
@@ -2562,6 +2581,48 @@ const wikilinkFileIndex = createWikilinkFileIndex({
   }
 });
 
+// Saves an image pasted or dropped into the rich editor where the
+// richdown.attachments.* settings say (see src/host/attachments.js) and
+// answers with the path for the editor to link, or an error.
+async function saveRichEditorAttachment(document, request) {
+  try {
+    const { bytes, mimeType } = decodeAttachment(request);
+    const config = vscode.workspace.getConfiguration('richdown', document.uri);
+    const documentFolderUri = vscode.Uri.joinPath(document.uri, '..');
+    const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+    const folderUri = documentFolderUri.with({
+      path: attachmentFolder({
+        documentFolder: documentFolderUri.path,
+        workspaceRoot: workspaceFolder?.uri.path,
+        settings: {
+          location: config.get('attachments.location'),
+          subfolder: config.get('attachments.subfolder'),
+          workspaceFolder: config.get('attachments.workspaceFolder')
+        }
+      })
+    });
+    await vscode.workspace.fs.createDirectory(folderUri);
+    const name = await uniqueAttachmentName(
+      attachmentFileName({ name: request.name, mimeType, source: request.source }),
+      async candidate => {
+        try {
+          await vscode.workspace.fs.stat(vscode.Uri.joinPath(folderUri, candidate));
+          return true;
+        } catch (error) {
+          return false;
+        }
+      }
+    );
+    const fileUri = vscode.Uri.joinPath(folderUri, name);
+    await vscode.workspace.fs.writeFile(fileUri, bytes);
+    return { path: attachmentLinkPath(documentFolderUri.path, fileUri.path), name };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    vscode.window.showErrorMessage(`Richdown could not save the image: ${message}`);
+    return { error: message };
+  }
+}
+
 // Tags used in the workspace's Markdown files, for "#" completion; see
 // src/host/tagIndex.js.
 const workspaceTags = createTagIndex({
@@ -2706,7 +2767,7 @@ function resolveMarkdownImageUri(document, webview, src) {
   }
 }
 
-function getRichEditorHtml(context, webview, initialText, settings, initialReveal) {
+function getRichEditorHtml(context, webview, initialText, settings, initialReveal, capabilities = {}) {
   const nonce = getNonce();
   const scriptUri = getWebviewMediaUri(context, webview, 'richEditor.js');
   const mermaidScriptUri = getWebviewMediaUri(context, webview, 'mermaid.js');
@@ -2743,6 +2804,7 @@ function getRichEditorHtml(context, webview, initialText, settings, initialRevea
   <script type="application/json" id="katex-script-uri">${serializeForScript(katexScriptUri.toString())}</script>
   <script type="application/json" id="initial-git-diff">${serializeForScript([])}</script>
   <script type="application/json" id="initial-reveal">${serializeForScript(initialReveal ?? null)}</script>
+  <script type="application/json" id="initial-capabilities">${serializeForScript(capabilities)}</script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;

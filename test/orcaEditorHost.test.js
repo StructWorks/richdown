@@ -402,6 +402,44 @@ describe("Orca editor host", () => {
     );
   });
 
+  it("saves pasted images through the worker with the plugin's settings", async () => {
+    const fake = createFakeOrca({ settings: { attachmentLocation: "documentFolder" } });
+    fake.orca.plugin = {
+      request: vi.fn(async (name) =>
+        name === "richdown.locateDocument"
+          ? { documentPaths: ["/ws/notes.md"], workspaceRoot: "/ws" }
+          : { path: "shot.png", name: "shot.png" },
+      ),
+    };
+    const { host, received } = await createHost(fake);
+    expect(host.initial.capabilities).toEqual({ saveAttachment: true });
+
+    host.postMessage({
+      type: "saveAttachment",
+      requestId: "a1",
+      name: "shot.png",
+      mimeType: "image/png",
+      data: "AA==",
+      source: "drop",
+    });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(received[0]).toEqual({ type: "attachmentSaved", requestId: "a1", path: "shot.png", name: "shot.png" });
+    expect(fake.orca.plugin.request.mock.calls[1][1]).toMatchObject({
+      documentPaths: ["/ws/notes.md"],
+      name: "shot.png",
+      settings: { location: "documentFolder" },
+    });
+  });
+
+  it("reports an error when the worker cannot save an image", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { host, received } = await createHost(createFakeOrca());
+    host.postMessage({ type: "saveAttachment", requestId: "a2", mimeType: "image/png", data: "AA==" });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(received[0]).toMatchObject({ type: "attachmentSaved", requestId: "a2" });
+    expect(received[0].error).toBeTruthy();
+  });
+
   it("answers no tags when the worker cannot list them", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { host, received } = await createHost(createFakeOrca());

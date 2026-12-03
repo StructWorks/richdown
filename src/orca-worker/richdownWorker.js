@@ -6,6 +6,10 @@
 //   richdown.readImage { src, wikilink, documentPaths, workspaceRoot, offset, etag }
 //     -> { found: false } | { found: true, notModified: true, etag }
 //      | { found: true, mime, size, etag, offset, data (base64), done }
+//   richdown.saveAttachment { documentPaths, workspaceRoot, name, mimeType,
+//                             data (base64), source, settings }
+//     -> { path, name } | { error }: saves a pasted or dropped image (see
+//        host/attachments.js) beside the open document.
 //   richdown.listTags { workspaceRoot }
 //     -> { tags: [{ label, detail }] }: the Obsidian tags of the workspace's
 //        Markdown files, for "#" completion.
@@ -22,9 +26,16 @@ import {
   MAX_IMAGE_BYTES,
   readFileChunk,
 } from "./imageSources.js";
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createRemoteImageCache } from "./remoteImages.js";
 import { createTagIndex } from "../host/tagIndex.js";
+import {
+  attachmentFileName,
+  attachmentFolder,
+  attachmentLinkPath,
+  decodeAttachment,
+  uniqueAttachmentName,
+} from "../host/attachments.js";
 import {
   createWorkspaceFileIndex,
   isInsideFolder,
@@ -185,7 +196,48 @@ export function createRichdownWorker({
     return { tags: await index.collect() };
   }
 
-  return { locate, readImage, listTags };
+  // Saves into a folder of the document's workspace only; the paths the
+  // frame sends are checked against the local workspaces again.
+  async function saveAttachment(input) {
+    try {
+      const { bytes, mimeType } = decodeAttachment(input ?? {});
+      const { roots } = await workspaceRoots();
+      const documentPath = (Array.isArray(input.documentPaths) ? input.documentPaths : []).find(
+        (candidate) =>
+          typeof candidate === "string" &&
+          isMarkdownPath(candidate) &&
+          roots.some((root) => isInsideFolder(candidate, root)),
+      );
+      if (!documentPath) {
+        return { error: "The open file was not found in a workspace." };
+      }
+      const root = roots.find((candidate) => isInsideFolder(documentPath, candidate));
+      const documentFolder = path.dirname(documentPath);
+      const workspaceRoot = roots.includes(input.workspaceRoot) ? input.workspaceRoot : root;
+      const folder = path.resolve(
+        attachmentFolder({ documentFolder, workspaceRoot, settings: input.settings ?? {} }),
+      );
+      if (!isInsideFolder(folder, root) && !isInsideFolder(folder, workspaceRoot)) {
+        return { error: "The attachment folder is outside the workspace." };
+      }
+      await mkdir(folder, { recursive: true });
+      const name = await uniqueAttachmentName(
+        attachmentFileName({ name: input.name, mimeType, source: input.source }),
+        (candidate) =>
+          stat(path.join(folder, candidate)).then(
+            () => true,
+            () => false,
+          ),
+      );
+      const filePath = path.join(folder, name);
+      await writeFile(filePath, bytes, { flag: "wx" });
+      return { path: attachmentLinkPath(documentFolder, filePath), name };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  return { locate, readImage, listTags, saveAttachment };
 }
 
 async function answerChunk({ etag, mime, size, offset, knownEtag, read }) {

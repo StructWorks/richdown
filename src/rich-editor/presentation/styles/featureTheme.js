@@ -39,6 +39,15 @@ export function createFeatureThemeExtension() {
       color: "var(--rip-whitespace)",
       pointerEvents: "none",
     },
+    // Pasted and dropped images while the host saves them.
+    ".cm-attachment-placeholder": {
+      display: "inline-block",
+      padding: "0 0.5em",
+      border: "1px dashed var(--rip-border)",
+      borderRadius: "4px",
+      color: "var(--rip-muted)",
+      fontSize: "0.88em",
+    },
     // Math (KaTeX).
     ".cm-math-inline": {
       padding: "0 0.06em",

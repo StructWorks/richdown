@@ -34,6 +34,7 @@ export function createVsCodeEditorHost() {
       gitDiffChanges: readJsonScript("initial-git-diff", []),
       imageMap: readJsonScript("initial-image-map", {}),
       reveal: readJsonScript("initial-reveal", null),
+      capabilities: readJsonScript("initial-capabilities", {}),
     },
     postMessage: (message) => port.postMessage(message),
     onMessage(handler) {

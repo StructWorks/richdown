@@ -234,6 +234,29 @@ export async function createOrcaEditorHost({
     requestHostCompletions(message) {
       deliver({ type: "hostCompletions", requestId: message.requestId, items: [] });
     },
+    saveAttachment(message) {
+      locateDocument()
+        .then(({ documentPaths, workspaceRoot }) =>
+          requestWorker("richdown.saveAttachment", {
+            documentPaths,
+            workspaceRoot,
+            name: message.name,
+            mimeType: message.mimeType,
+            data: message.data,
+            source: message.source,
+            settings: {
+              location: pluginSettings.attachmentLocation,
+              subfolder: pluginSettings.attachmentSubfolder,
+              workspaceFolder: pluginSettings.attachmentWorkspaceFolder,
+            },
+          }),
+        )
+        .then(
+          (result) => result ?? { error: "The image could not be saved." },
+          (error) => ({ error: error instanceof Error ? error.message : String(error) }),
+        )
+        .then((result) => deliver({ type: "attachmentSaved", requestId: message.requestId, ...result }));
+    },
     requestTagCompletions(message) {
       locateDocument()
         .then(({ workspaceRoot }) => requestWorker("richdown.listTags", { workspaceRoot }))
@@ -285,6 +308,8 @@ export async function createOrcaEditorHost({
       gitDiffChanges: [],
       imageMap: {},
       reveal: null,
+      // The worker saves pasted and dropped images beside the file.
+      capabilities: { saveAttachment: session.readOnly !== true },
     },
     resolveImageSource: (source) =>
       pluginSettings.remoteImages === false && /^\s*<?https?:/i.test(source)

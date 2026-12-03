@@ -35,6 +35,7 @@ import {
   markdownHighlightStyle,
 } from "./rich-editor/presentation/codemirror/language.js";
 import { createMarkdownCompletion } from "./rich-editor/presentation/codemirror/completions.js";
+import { createAttachmentSupport } from "./rich-editor/presentation/codemirror/attachments.js";
 import { blockSelectionHighlight } from "./rich-editor/presentation/codemirror/blockSelection.js";
 import { createGitDiffGutter } from "./rich-editor/presentation/codemirror/gitDiffGutter.js";
 import { createHeadingCursorFilter } from "./rich-editor/presentation/codemirror/headingCursor.js";
@@ -151,6 +152,12 @@ const {
   isRangeInsideRanges,
   wikilinkClassName,
 } = inlineMarkdown;
+// Pasted and dropped images, when the host can save them.
+const attachments = createAttachmentSupport({
+  postMessage: (message) => host.postMessage(message),
+  canSave: () => !readOnly && host.initial.capabilities?.saveAttachment === true,
+  getLinkFormat: () => settings.attachmentLinkFormat,
+});
 const markdownCompletion = createMarkdownCompletion({
   postMessage: (message) => host.postMessage(message),
 });
@@ -246,6 +253,7 @@ queueMicrotask(() => {
                 blockSelectionHighlight,
                 highlightActiveLineGutter(),
                 markdownCompletion.extension,
+                attachments.extension,
                 createHeadingCursorFilter({
                   isLineFocused: previewExtensions.isLineFocused,
                 }),
@@ -415,6 +423,11 @@ host.onMessage((message) => {
 
   if (message.type === "wikilinkCompletions") {
     markdownCompletion.handleWikilinkCompletions(message);
+    return;
+  }
+
+  if (message.type === "attachmentSaved") {
+    attachments.handleSaved(message);
     return;
   }
 
