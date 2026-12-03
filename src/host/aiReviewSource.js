@@ -23,7 +23,8 @@ const {
   hashLine,
   isBlankLine,
   isUncommittedHash,
-  parseBlamePorcelain,
+  mapBlameToText,
+  parseBlameEntries,
   parseCommitLog,
   parseReviewFile,
   pruneReviewed,
@@ -126,12 +127,17 @@ function createAiReviewSource({
       return null;
     }
     try {
-      const output = await git(
-        repository.root,
-        ["blame", "--line-porcelain", "--no-textconv", "--contents", "-", "--", repository.relativePath],
-        { input: text },
-      );
-      return parseBlamePorcelain(output);
+      // The committed file, not the editor's text: blaming text from stdin
+      // runs the repository's clean filters (commands it configures).
+      const output = await git(repository.root, [
+        "blame",
+        "--line-porcelain",
+        "--no-textconv",
+        "HEAD",
+        "--",
+        repository.relativePath,
+      ]);
+      return mapBlameToText(parseBlameEntries(output), text);
     } catch (error) {
       // A file Git does not track yet, or a repository without commits:
       // every line is uncommitted.

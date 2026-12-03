@@ -11,7 +11,8 @@ const {
   documentLineHashes,
   findCommitAgent,
   hashLine,
-  parseBlamePorcelain,
+  mapBlameToText,
+  parseBlameEntries,
   parseCommitLog,
   parseReviewFile,
   parseTrailers,
@@ -153,8 +154,26 @@ describe("git output", () => {
       "\tnew line",
       "",
     ].join("\n");
-    expect(parseBlamePorcelain(output)).toEqual([HASH_A, HASH_A, ZERO]);
-    expect(parseBlamePorcelain("")).toEqual([]);
+    expect(parseBlameEntries(output)).toEqual([
+      { hash: HASH_A, text: "# Title" },
+      { hash: HASH_A, text: `${HASH_B} 9 9 9` },
+      { hash: ZERO, text: "new line" },
+    ]);
+    expect(parseBlameEntries("")).toEqual([]);
+  });
+
+  it("maps the committed file's blame onto the editor's text", () => {
+    const entries = [
+      { hash: HASH_A, text: "a" },
+      { hash: HASH_B, text: "b" },
+      { hash: HASH_A, text: "c" },
+      { hash: HASH_B, text: "d" },
+    ];
+    // An inserted line and a changed line are uncommitted; the rest keep
+    // their commits, also after the insertion.
+    expect(mapBlameToText(entries, "a\nnew\nb\nC\nd")).toEqual([HASH_A, ZERO, HASH_B, ZERO, HASH_B]);
+    expect(mapBlameToText(entries, "a\nb\nc\nd")).toEqual([HASH_A, HASH_B, HASH_A, HASH_B]);
+    expect(mapBlameToText([], "x")).toEqual([ZERO]);
   });
 });
 

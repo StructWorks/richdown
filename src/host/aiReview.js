@@ -260,8 +260,10 @@ function parseCommitLog(output) {
 // `git blame --line-porcelain`. Every line has a header
 // "<sha> <source line> <result line> [<group size>]", fields, and then the
 // line's text after a tab.
-function parseBlamePorcelain(output) {
-  const commits = [];
+// The committed lines of a `git blame --line-porcelain` run: [{ hash, text }]
+// in file order.
+function parseBlameEntries(output) {
+  const entries = [];
   let current = null;
   for (const line of String(output ?? "").split("\n")) {
     if (current === null) {
@@ -272,11 +274,82 @@ function parseBlamePorcelain(output) {
       continue;
     }
     if (line.startsWith("\t")) {
-      commits[current.line] = current.hash;
+      entries[current.line] = { hash: current.hash, text: line.slice(1).replace(/\r$/, "") };
       current = null;
     }
   }
-  return commits;
+  return entries.filter(Boolean);
+}
+
+const UNCOMMITTED = "0".repeat(40);
+// Above this many cells the middle of the two texts is matched line by line
+// as a multiset instead of by the longest common subsequence.
+const MAX_LCS_CELLS = 4_000_000;
+
+// The commit of each line of `text`, from the blame of the committed file:
+// lines the committed file has (in order) keep their commit, the rest are
+// uncommitted. Blaming the committed file rather than the editor's text
+// keeps Git from running the repository's clean filters on it.
+function mapBlameToText(entries, text) {
+  const lines = splitLines(text);
+  const result = new Array(lines.length).fill(UNCOMMITTED);
+  const old = entries.map((entry) => entry.text);
+  let start = 0;
+  while (start < lines.length && start < old.length && lines[start] === old[start]) {
+    result[start] = entries[start].hash;
+    start += 1;
+  }
+  let endNew = lines.length;
+  let endOld = old.length;
+  while (endNew > start && endOld > start && lines[endNew - 1] === old[endOld - 1]) {
+    endNew -= 1;
+    endOld -= 1;
+    result[endNew] = entries[endOld].hash;
+  }
+  const rows = endNew - start;
+  const columns = endOld - start;
+  if (rows === 0 || columns === 0) {
+    return result;
+  }
+  if (rows * columns > MAX_LCS_CELLS) {
+    const available = new Map();
+    for (let index = start; index < endOld; index += 1) {
+      const list = available.get(old[index]) ?? [];
+      list.push(index);
+      available.set(old[index], list);
+    }
+    for (let index = start; index < endNew; index += 1) {
+      const match = available.get(lines[index])?.shift();
+      if (match !== undefined) {
+        result[index] = entries[match].hash;
+      }
+    }
+    return result;
+  }
+  // Longest common subsequence of the middle parts.
+  const table = Array.from({ length: rows + 1 }, () => new Uint32Array(columns + 1));
+  for (let row = rows - 1; row >= 0; row -= 1) {
+    for (let column = columns - 1; column >= 0; column -= 1) {
+      table[row][column] =
+        lines[start + row] === old[start + column]
+          ? table[row + 1][column + 1] + 1
+          : Math.max(table[row + 1][column], table[row][column + 1]);
+    }
+  }
+  let row = 0;
+  let column = 0;
+  while (row < rows && column < columns) {
+    if (lines[start + row] === old[start + column]) {
+      result[start + row] = entries[start + column].hash;
+      row += 1;
+      column += 1;
+    } else if (table[row + 1][column] >= table[row][column + 1]) {
+      row += 1;
+    } else {
+      column += 1;
+    }
+  }
+  return result;
 }
 
 function isUncommittedHash(hash) {
@@ -515,7 +588,8 @@ module.exports = {
   hashLine,
   isBlankLine,
   isUncommittedHash,
-  parseBlamePorcelain,
+  parseBlameEntries,
+  mapBlameToText,
   parseCommitLog,
   parseReviewFile,
   parseTrailers,
