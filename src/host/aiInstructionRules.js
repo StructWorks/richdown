@@ -110,6 +110,9 @@ function parentPath(filePath) {
 }
 
 const MAX_GLOB_LENGTH = 256;
+// With at most this many wildcards the expression's backtracking stays
+// bounded by a small power of the path length.
+const MAX_GLOB_WILDCARDS = 8;
 const NEVER_MATCHES = /(?!)/;
 
 function globToRegExp(pattern) {
@@ -119,13 +122,14 @@ function globToRegExp(pattern) {
   }
   // Patterns come from .richdownrc.json in the repository. Runs of "**/" and
   // "*" are collapsed and long patterns refused, so a pattern cannot build an
-  // expression that backtracks for long.
+  // expression that backtracks for long (patterns with more than a few
+  // wildcards match nothing).
   const glob = toSlashes(key)
     .replace(/^\.\//, "")
     .replace(/^\/+/, "")
     .replace(/(?:\*\*\/)+/g, "**/")
     .replace(/\*{3,}/g, "**");
-  if (glob.length > MAX_GLOB_LENGTH) {
+  if (glob.length > MAX_GLOB_LENGTH || (glob.match(/[*?]/g)?.length ?? 0) > MAX_GLOB_WILDCARDS) {
     globCache.set(key, NEVER_MATCHES);
     return NEVER_MATCHES;
   }

@@ -94,6 +94,7 @@ describe("AI instruction file targeting", () => {
     expect(matchesAiInstructionFile("/work/a/b/c.md", ["**/**/**/**/**/**/**/**/c.md"])).toBe(true);
     expect(matchesAiInstructionFile("/work/a.md", ["{a,b.md"])).toBe(false);
     expect(matchesAiInstructionFile("/work/a.md", [`${"a*".repeat(200)}.md`])).toBe(false);
+    expect(matchesAiInstructionFile("/work/aaaa.md", ["a*a*a*a*a*a*a*a*a*.md"])).toBe(false);
     expect(matchesAiInstructionFile("/work/docs/agents/x/a.md", ["./docs/**/*.md"])).toBe(true);
     expect(matchesAiInstructionFile("/work/Prompt.MD", ["prompt.md"])).toBe(true);
     expect(matchesAiInstructionFile("/work/a+b.md", ["a+b.md"])).toBe(true);
