@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { EditorState } from "@codemirror/state";
+import { EditorState, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -7,6 +7,7 @@ import {
   revealHighlightField,
   revealInEditor,
   resolveRevealRange,
+  visibleLineStart,
 } from "../src/rich-editor/presentation/reveal/revealTarget.js";
 import { createDocOf } from "./helpers/testKit.js";
 
@@ -82,6 +83,22 @@ describe("resolveRevealRange", () => {
     expect(resolveRevealRange(anchorDoc, { anchor: "custom-anchor" })).toMatchObject({
       from: anchorDoc.line(5).from,
     });
+  });
+});
+
+describe("visibleLineStart", () => {
+  const doc = Text.of(["## Getting Started", "plain", "  ###\tIndented", "##", "#tag"]);
+
+  it("skips the concealed # marks at the start of a heading line", () => {
+    expect(visibleLineStart(doc, doc.line(1).from)).toBe(3);
+    expect(visibleLineStart(doc, doc.line(3).from)).toBe(doc.line(3).from + 6);
+  });
+
+  it("leaves other positions and lines alone", () => {
+    expect(visibleLineStart(doc, 5)).toBe(5);
+    expect(visibleLineStart(doc, doc.line(2).from)).toBe(doc.line(2).from);
+    expect(visibleLineStart(doc, doc.line(4).from)).toBe(doc.line(4).from);
+    expect(visibleLineStart(doc, doc.line(5).from)).toBe(doc.line(5).from);
   });
 });
 

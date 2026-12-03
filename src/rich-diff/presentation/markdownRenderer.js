@@ -7,6 +7,9 @@ import { escapeAttribute, escapeHtml } from "./htmlEscape.js";
 import { calloutIconSvg, findCallouts } from "../../markdown/callouts.js";
 import { splitMarkdownTableCells } from "../../markdown/tableCells.js";
 import { findWikilinks, isImageTarget, wikilinkHref } from "../../markdown/wikilinks.js";
+import { collectReferences, normalizeReferenceLabel } from "../../markdown/references.js";
+import { findComments, findTags } from "../../markdown/obsidian.js";
+import { findInlineMath, findMathBlocks } from "../../markdown/math.js";
 
 const LANGUAGE_ALIASES = new Map([
   ["bf", "brainfuck"],
@@ -80,12 +83,41 @@ const LANGUAGE_ALIASES = new Map([
 ]);
 
 export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
+  // Line number -> meta. The map also carries `references`, the side's
+  // reference link and footnote definitions, for renderMarkdownLine.
   function analyzeMarkdownLines(lines) {
     const meta = new Map();
     collectCodeBlockMeta(lines, meta);
     collectTableMeta(lines, meta);
     collectCalloutMeta(lines, meta);
+    collectCommentMeta(lines, meta);
+    collectMathMeta(lines, meta);
+    meta.references = collectReferences(lines);
     return meta;
+  }
+
+  // A math block draws its formula on its first row; the rows after it show
+  // the TeX, so a changed line of a formula still shows as a changed row.
+  function collectMathMeta(lines, meta) {
+    for (const block of findMathBlocks(lines)) {
+      meta.set(block.fromLine + 1, { kind: "math", role: "open", tex: block.tex });
+      for (let index = block.fromLine + 1; index <= block.toLine; index += 1) {
+        meta.set(index + 1, { kind: "math", role: "source" });
+      }
+    }
+  }
+
+  // Lines an Obsidian %% comment runs over are drawn faded as written; a
+  // comment within one line is left to the inline renderer.
+  function collectCommentMeta(lines, meta) {
+    for (const comment of findComments(lines)) {
+      if (comment.fromLine === comment.toLine) {
+        continue;
+      }
+      for (let index = comment.fromLine; index <= comment.toLine; index += 1) {
+        meta.set(index + 1, { kind: "comment" });
+      }
+    }
   }
 
   // Callout lines carry the callouts they sit in, outermost first, so each row
@@ -208,7 +240,7 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     return LANGUAGE_ALIASES.get(lower) || lower;
   }
   
-  function renderMarkdownLine(text, meta) {
+  function renderMarkdownLine(text, meta, references = null) {
     if (!text.trim()) {
       return '<span class="rdiff-blank-line" aria-hidden="true">&nbsp;</span>';
     }
@@ -216,17 +248,33 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     if (meta?.kind === "codeFence") {
       return renderCodeFence(text, meta);
     }
+
+    if (meta?.kind === "math") {
+      return meta.role === "open"
+        ? `<div class="rdiff-math-block">${mathElement(meta.tex, text, true)}</div>`
+        : `<span class="rdiff-math-source">${escapeHtml(text)}</span>`;
+    }
+
+    if (meta?.kind === "comment") {
+      return `<span class="rdiff-comment">${escapeHtml(text)}</span>`;
+    }
   
     if (meta?.kind === "code") {
       return renderCodeLine(text, meta.language);
     }
   
     if (meta?.kind === "table") {
-      return renderTableLine(text, meta.role);
+      return renderTableLine(text, meta.role, references);
     }
 
     if (meta?.kind === "callout") {
-      return renderCalloutLine(text, meta);
+      return renderCalloutLine(text, meta, references);
+    }
+
+    const footnote = text.match(/^ {0,3}\[\^([^\]\s]+)\]:[ \t]?(.*)$/);
+    if (footnote) {
+      const number = references?.numbers?.get(normalizeReferenceLabel(footnote[1]));
+      return `<div class="rdiff-footnote-definition"><span class="rdiff-footnote-label">${escapeHtml(String(number ?? footnote[1]))}.</span> ${renderInlineMarkdown(footnote[2], references)}</div>`;
     }
   
     if (isThematicBreakLine(text)) {
@@ -235,32 +283,32 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
   
     const heading = text.match(/^\s{0,3}(#{1,6})\s+(.*)$/);
     if (heading) {
-      return `<div class="rdiff-heading rdiff-heading-${heading[1].length}">${renderInlineMarkdown(heading[2].trim())}</div>`;
+      return `<div class="rdiff-heading rdiff-heading-${heading[1].length}">${renderInlineMarkdown(heading[2].trim(), references)}</div>`;
     }
   
     const quote = text.match(/^\s{0,3}>\s?(.*)$/);
     if (quote) {
-      return `<blockquote class="rdiff-quote">${renderInlineMarkdown(quote[1])}</blockquote>`;
+      return `<blockquote class="rdiff-quote">${renderInlineMarkdown(quote[1], references)}</blockquote>`;
     }
   
     const task = text.match(/^(\s*)[-+*]\s+\[([ xX])\]\s+(.*)$/);
     if (task) {
       const depth = Math.min(Math.floor(countIndentColumns(task[1]) / 2), 4);
       const checked = task[2].toLowerCase() === "x";
-      return `<div class="rdiff-list rdiff-list-depth-${depth}"><span class="rdiff-task ${checked ? "is-checked" : ""}"></span><span>${renderInlineMarkdown(task[3])}</span></div>`;
+      return `<div class="rdiff-list rdiff-list-depth-${depth}"><span class="rdiff-task ${checked ? "is-checked" : ""}"></span><span>${renderInlineMarkdown(task[3], references)}</span></div>`;
     }
   
     const listMarker = parseListMarker(text);
     if (listMarker) {
       const content = text.slice(listMarker.markerTo);
       const markerClass = listMarker.ordered ? "is-ordered" : "is-unordered";
-      return `<div class="rdiff-list rdiff-list-depth-${Math.min(listMarker.level, 4)}"><span class="rdiff-list-marker ${markerClass}">${escapeHtml(listMarker.marker)}</span><span>${renderInlineMarkdown(content)}</span></div>`;
+      return `<div class="rdiff-list rdiff-list-depth-${Math.min(listMarker.level, 4)}"><span class="rdiff-list-marker ${markerClass}">${escapeHtml(listMarker.marker)}</span><span>${renderInlineMarkdown(content, references)}</span></div>`;
     }
   
-    return renderInlineMarkdown(text);
+    return renderInlineMarkdown(text, references);
   }
   
-  function renderCalloutLine(text, meta) {
+  function renderCalloutLine(text, meta, references) {
     let content = text;
     for (let depth = 0; depth < meta.levels.length; depth += 1) {
       content = content.replace(/^ {0,3}> ?/, "");
@@ -268,9 +316,9 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     const marker = meta.marker;
     let html =
       meta.role === "title"
-        ? `<span class="rdiff-callout-title">${calloutIconSvg(marker.icon, "rdiff-callout-icon")}<span>${renderInlineMarkdown(marker.title)}</span>${marker.foldable ? '<span class="rdiff-callout-fold" aria-hidden="true">›</span>' : ""}</span>`
+        ? `<span class="rdiff-callout-title">${calloutIconSvg(marker.icon, "rdiff-callout-icon")}<span>${renderInlineMarkdown(marker.title, references)}</span>${marker.foldable ? '<span class="rdiff-callout-fold" aria-hidden="true">›</span>' : ""}</span>`
         : content.trim()
-          ? renderMarkdownLine(content)
+          ? renderMarkdownLine(content, null, references)
           : '<span class="rdiff-blank-line" aria-hidden="true">&nbsp;</span>';
     for (let depth = meta.levels.length - 1; depth >= 0; depth -= 1) {
       const level = meta.levels[depth];
@@ -310,7 +358,7 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     return escapeHtml(text);
   }
   
-  function renderTableLine(text, role) {
+  function renderTableLine(text, role, references) {
     if (role === "delimiter") {
       return '<div class="rdiff-table-rule"></div>';
     }
@@ -320,21 +368,59 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
     return `
       <table class="rdiff-table rdiff-table-${role}">
         <tbody>
-          <tr>${cells.map((cell) => `<${tag}>${renderInlineMarkdown(cell.trim())}</${tag}>`).join("")}</tr>
+          <tr>${cells.map((cell) => `<${tag}>${renderInlineMarkdown(cell.trim(), references)}</${tag}>`).join("")}</tr>
         </tbody>
       </table>
     `;
   }
   
-  function renderInlineMarkdown(text) {
+  // Plain text, with Obsidian #tags drawn as chips.
+  function renderPlainText(text, from, to, tags) {
+    let html = "";
+    let position = from;
+    for (const tag of tags) {
+      if (tag.from < position || tag.to > to) {
+        continue;
+      }
+      html += escapeHtml(text.slice(position, tag.from));
+      html += `<span class="rdiff-tag">${escapeHtml(text.slice(tag.from, tag.to))}</span>`;
+      position = tag.to;
+    }
+    return html + escapeHtml(text.slice(position, to));
+  }
+
+  // A formula for the diff webview to draw with KaTeX (see richDiff.js);
+  // until then, or without KaTeX, it shows its Markdown.
+  function mathElement(tex, source, displayMode) {
+    return `<span class="rdiff-math" data-tex="${escapeAttribute(tex)}"${displayMode ? ' data-display="true"' : ""}>${escapeHtml(source)}</span>`;
+  }
+
+  // Inline math first, so its "_" and "*" are not read as emphasis.
+  function renderInlineMarkdown(text, references = null) {
+    const formulas = text.includes("$") ? findInlineMath(text) : [];
+    if (formulas.length === 0) {
+      return renderInlineMarkdownText(text, references);
+    }
+    let html = "";
+    let position = 0;
+    for (const formula of formulas) {
+      html += renderInlineMarkdownText(text.slice(position, formula.from), references);
+      html += mathElement(formula.tex, text.slice(formula.from, formula.to), false);
+      position = formula.to;
+    }
+    return html + renderInlineMarkdownText(text.slice(position), references);
+  }
+
+  function renderInlineMarkdownText(text, references = null) {
+    const tags = text.includes("#") ? findTags(text) : [];
     const pattern =
-      /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|__(?<boldUnderscore>[^_]+)__|\*(?<italicStar>[^*\s][^*]*?)\*|_(?<italicUnderscore>[^_\s][^_]*?)_|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|(?<bareUrl>https?:\/\/[^\s<>"')\]]+)/g;
+      /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|==(?<highlight>[^=\s](?:[^=]*?[^=\s])?)==|%%(?<comment>.*?)%%|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|__(?<boldUnderscore>[^_]+)__|\*(?<italicStar>[^*\s][^*]*?)\*|_(?<italicUnderscore>[^_\s][^_]*?)_|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\^\[(?<inlineFootnote>[^\]]+)\]|\[\^(?<footnoteRef>[^\]\s]+)\]|\[(?<refText>[^\]]+)\](?:\[(?<refLabel>[^\]]*)\]|(?![([:]))|(?<bareUrl>https?:\/\/[^\s<>"')\]]+)/g;
     let html = "";
     let lastIndex = 0;
 
     for (const match of text.matchAll(pattern)) {
       const groups = match.groups || {};
-      html += escapeHtml(text.slice(lastIndex, match.index));
+      html += renderPlainText(text, lastIndex, match.index, tags);
 
       const wikilink = groups.wikilink ? findWikilinks(groups.wikilink)[0] : null;
       if (wikilink && wikilink.embed && isImageTarget(wikilink.target)) {
@@ -363,6 +449,25 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
         html += `<em>${escapeHtml(groups.italicStar ?? groups.italicUnderscore)}</em>`;
       } else if (groups.strike !== undefined) {
         html += `<del>${escapeHtml(groups.strike)}</del>`;
+      } else if (groups.highlight !== undefined) {
+        html += `<mark class="rdiff-highlight">${escapeHtml(groups.highlight)}</mark>`;
+      } else if (groups.comment !== undefined) {
+        html += `<span class="rdiff-comment">${escapeHtml(match[0])}</span>`;
+      } else if (groups.inlineFootnote !== undefined) {
+        const number = references?.inlineFootnotes?.find((note) => note.text === groups.inlineFootnote)?.number;
+        html += `<sup class="rdiff-footnote" title="${escapeAttribute(groups.inlineFootnote)}">${escapeHtml(String(number ?? "*"))}</sup>`;
+      } else if (groups.footnoteRef !== undefined) {
+        const key = normalizeReferenceLabel(groups.footnoteRef);
+        const footnote = references?.footnotes?.get(key);
+        html += footnote
+          ? `<sup class="rdiff-footnote" title="${escapeAttribute(footnote.text)}">${escapeHtml(String(references.numbers.get(key) ?? groups.footnoteRef))}</sup>`
+          : escapeHtml(match[0]);
+      } else if (groups.refText !== undefined) {
+        const label = groups.refLabel?.trim() ? groups.refLabel : groups.refText;
+        const target = references?.links?.get(normalizeReferenceLabel(label));
+        html += target
+          ? `<a href="#" data-href="${escapeAttribute(target.url)}" title="${escapeAttribute(target.title || target.url)}">${escapeHtml(groups.refText)}</a>`
+          : escapeHtml(match[0]);
       } else if (groups.linkText !== undefined || groups.bareUrl !== undefined) {
         const href =
           groups.bareUrl || groups.linkHrefAngle || groups.linkHref || "";
@@ -373,7 +478,7 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
       lastIndex = match.index + match[0].length;
     }
 
-    html += escapeHtml(text.slice(lastIndex));
+    html += renderPlainText(text, lastIndex, text.length, tags);
     return html;
   }
 

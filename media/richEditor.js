@@ -1,4 +1,304 @@
 (() => {
+  var __create = Object.create;
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __getProtoOf = Object.getPrototypeOf;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __commonJS = (cb, mod) => function __require() {
+    try {
+      return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+    } catch (e) {
+      throw mod = 0, e;
+    }
+  };
+  var __copyProps = (to, from3, except, desc) => {
+    if (from3 && typeof from3 === "object" || typeof from3 === "function") {
+      for (let key of __getOwnPropNames(from3))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from3[key], enumerable: !(desc = __getOwnPropDesc(from3, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+    // If the importer is in node compatibility mode or this is not an ESM
+    // file that has been converted to a CommonJS file using a Babel-
+    // compatible transform (i.e. "__esModule" has not been set), then set
+    // "default" to the CommonJS "module.exports" for node compatibility.
+    isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+    mod
+  ));
+
+  // src/host/obsidianTags.js
+  var require_obsidianTags = __commonJS({
+    "src/host/obsidianTags.js"(exports, module) {
+      var TAG = /(^|\s)#([\p{L}\p{N}\p{M}_\-/]+)/gu;
+      var FENCE4 = /^ {0,3}(`{3,}|~{3,})/;
+      function isTagName(name2) {
+        return /[^\p{N}/]/u.test(name2) && !/^\/|\/\/|^-+$/u.test(name2);
+      }
+      function findTags2(text2) {
+        const source = String(text2 ?? "");
+        const masked = source.replace(/(`+)[^`]*?\1/g, (match2) => " ".repeat(match2.length));
+        const tags3 = [];
+        for (const match2 of masked.matchAll(TAG)) {
+          const name2 = match2[2].replace(/\/+$/, "");
+          if (!isTagName(name2)) {
+            continue;
+          }
+          const from3 = match2.index + match2[1].length;
+          tags3.push({ from: from3, to: from3 + 1 + name2.length, tag: name2 });
+        }
+        return tags3;
+      }
+      function documentTags(markdown2) {
+        const lines = String(markdown2 ?? "").split(/\r?\n/);
+        const tags3 = /* @__PURE__ */ new Set();
+        let index = 0;
+        if (lines[0] === "---") {
+          const end = lines.indexOf("---", 1);
+          if (end > 0) {
+            for (const tag2 of frontmatterTags(lines.slice(1, end))) {
+              tags3.add(tag2);
+            }
+            index = end + 1;
+          }
+        }
+        let fence = null;
+        for (; index < lines.length; index += 1) {
+          const text2 = lines[index];
+          const match2 = FENCE4.exec(text2);
+          if (fence) {
+            if (match2 && match2[1][0] === fence[0] && match2[1].length >= fence.length) {
+              fence = null;
+            }
+            continue;
+          }
+          if (match2) {
+            fence = match2[1];
+            continue;
+          }
+          for (const found of findTags2(text2)) {
+            tags3.add(found.tag);
+          }
+        }
+        return [...tags3];
+      }
+      function frontmatterTags(lines) {
+        const tags3 = [];
+        for (let index = 0; index < lines.length; index += 1) {
+          const key = /^(tags?|aliases?)\s*:\s*(.*)$/i.exec(lines[index]);
+          if (!key || !/^tags?$/i.test(key[1])) {
+            continue;
+          }
+          const inline = key[2].trim().replace(/^\[|\]$/g, "");
+          if (inline) {
+            tags3.push(...inline.split(/[,\s]+/));
+            continue;
+          }
+          for (let next2 = index + 1; next2 < lines.length; next2 += 1) {
+            const item = /^\s*-\s+(.+)$/.exec(lines[next2]);
+            if (!item) {
+              break;
+            }
+            tags3.push(item[1]);
+          }
+        }
+        return tags3.map((tag2) => tag2.trim().replace(/^["']|["']$/g, "").replace(/^#/, "")).filter((tag2) => tag2 && isTagName(tag2));
+      }
+      module.exports = {
+        documentTags,
+        findTags: findTags2
+      };
+    }
+  });
+
+  // src/host/embedSections.js
+  var require_embedSections = __commonJS({
+    "src/host/embedSections.js"(exports, module) {
+      var FENCE4 = /^ {0,3}(`{3,}|~{3,})/;
+      var HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
+      var BLOCK_ID2 = /(?:^|\s)\^([A-Za-z0-9-]+)\s*$/;
+      function splitLines(markdown2) {
+        return String(markdown2 ?? "").replace(/\r\n?/g, "\n").split("\n");
+      }
+      function codeLines(lines) {
+        const code3 = /* @__PURE__ */ new Set();
+        let fence = null;
+        lines.forEach((text2, index) => {
+          const match2 = FENCE4.exec(text2);
+          if (fence) {
+            code3.add(index);
+            if (match2 && match2[1][0] === fence[0] && match2[1].length >= fence.length && !text2.slice(match2[0].length).trim()) {
+              fence = null;
+            }
+          } else if (match2) {
+            fence = match2[1];
+            code3.add(index);
+          }
+        });
+        return code3;
+      }
+      function frontmatterEnd(lines) {
+        if (lines[0] !== "---") {
+          return 0;
+        }
+        const end = lines.findIndex((line, index) => index > 0 && (line === "---" || line === "..."));
+        return end > 0 ? end + 1 : 0;
+      }
+      function normalizeHeading(text2) {
+        return String(text2 ?? "").replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2").replace(/\[\[([^\]]+)\]\]/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`~=]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+      }
+      function headingsOf(lines) {
+        const code3 = codeLines(lines);
+        const headings = [];
+        lines.forEach((text2, index) => {
+          if (code3.has(index)) {
+            return;
+          }
+          const match2 = HEADING.exec(text2);
+          if (match2) {
+            headings.push({ line: index, level: match2[1].length, text: normalizeHeading(match2[2]) });
+          }
+        });
+        return headings;
+      }
+      function findHeadingSection(lines, path) {
+        const headings = headingsOf(lines);
+        let from3 = 0;
+        let to = lines.length;
+        let found = null;
+        for (const part of path) {
+          const wanted = normalizeHeading(part);
+          const heading2 = headings.find(
+            (candidate) => candidate.line >= from3 && candidate.line < to && candidate.text === wanted
+          );
+          if (!heading2) {
+            return null;
+          }
+          const next2 = headings.find(
+            (candidate) => candidate.line > heading2.line && candidate.level <= heading2.level
+          );
+          found = heading2;
+          from3 = heading2.line;
+          to = next2 ? Math.min(next2.line, to) : to;
+        }
+        return found ? { from: from3, to } : null;
+      }
+      function findBlockIdLine2(markdown2, id3) {
+        const lines = Array.isArray(markdown2) ? markdown2 : splitLines(markdown2);
+        const code3 = codeLines(lines);
+        const wanted = String(id3 ?? "").replace(/^\^/, "");
+        return lines.findIndex((text2, index) => {
+          if (code3.has(index)) {
+            return false;
+          }
+          const match2 = BLOCK_ID2.exec(text2);
+          return Boolean(match2) && match2[1] === wanted;
+        });
+      }
+      function findBlock(lines, id3) {
+        const marker = findBlockIdLine2(lines, id3);
+        if (marker < 0) {
+          return null;
+        }
+        const isBlank = (index) => !lines[index]?.trim();
+        const alone = /^\s*\^[A-Za-z0-9-]+\s*$/.test(lines[marker]);
+        let end = alone ? marker - 1 : marker;
+        while (alone && end >= 0 && isBlank(end)) {
+          end -= 1;
+        }
+        if (end < 0) {
+          return null;
+        }
+        const listItem = /^(\s*)(?:[-*+]|\d+[.)])\s/.exec(lines[end]);
+        if (listItem && !alone) {
+          const indent4 = listItem[1].length;
+          let to = end + 1;
+          while (to < lines.length && !isBlank(to) && /^\s*/.exec(lines[to])[0].length > indent4) {
+            to += 1;
+          }
+          return { from: end, to, marker };
+        }
+        let from3 = end;
+        while (from3 > 0 && !isBlank(from3 - 1) && !HEADING.test(lines[from3 - 1])) {
+          from3 -= 1;
+        }
+        return { from: from3, to: end + 1, marker };
+      }
+      function extractEmbedSection(markdown2, subpath = "") {
+        const lines = splitLines(markdown2);
+        const target = String(subpath ?? "").trim();
+        if (!target) {
+          return { found: true, markdown: lines.slice(frontmatterEnd(lines)).join("\n").trim() };
+        }
+        if (target.startsWith("^")) {
+          const block2 = findBlock(lines, target.slice(1));
+          if (!block2) {
+            return { found: false, markdown: "" };
+          }
+          const body2 = lines.slice(block2.from, block2.to).filter((_, offset) => block2.from + offset !== block2.marker || !/^\s*\^[A-Za-z0-9-]+\s*$/.test(lines[block2.marker])).map((text2, offset) => block2.from + offset === block2.marker ? text2.replace(BLOCK_ID2, "") : text2);
+          return { found: true, markdown: body2.join("\n").trim() };
+        }
+        const section = findHeadingSection(lines, target.split("#").filter(Boolean));
+        if (!section) {
+          return { found: false, markdown: "" };
+        }
+        return { found: true, markdown: lines.slice(section.from, section.to).join("\n").trim() };
+      }
+      function rebaseRelativeLinks(markdown2, fromFolder, toFolder) {
+        const from3 = toSlashes(fromFolder);
+        const to = toSlashes(toFolder);
+        if (from3 === to) {
+          return markdown2;
+        }
+        return String(markdown2).replace(
+          /(!?\[[^\]\n]*\]\()(<[^>\n]+>|[^)\s]+)/g,
+          (match2, opening3, target) => {
+            const angle = target.startsWith("<");
+            const raw = angle ? target.slice(1, -1) : target;
+            if (/^(?:[a-z][\w+.-]*:|#|\/)/i.test(raw)) {
+              return match2;
+            }
+            const rebased = relativePath(to, joinPath(from3, raw));
+            return `${opening3}${angle ? `<${rebased}>` : rebased}`;
+          }
+        );
+      }
+      function toSlashes(value) {
+        return String(value ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+      }
+      function joinPath(folder, relative) {
+        const segments = folder.split("/");
+        for (const part of relative.split("/")) {
+          if (part === "..") {
+            if (segments.length > 1) {
+              segments.pop();
+            }
+          } else if (part !== "." && part !== "") {
+            segments.push(part);
+          }
+        }
+        return segments.join("/");
+      }
+      function relativePath(fromFolder, filePath) {
+        const from3 = fromFolder.split("/").filter(Boolean);
+        const to = filePath.split("/").filter(Boolean);
+        let common = 0;
+        while (common < from3.length && common < to.length && from3[common] === to[common]) {
+          common += 1;
+        }
+        return [...from3.slice(common).map(() => ".."), ...to.slice(common)].join("/") || ".";
+      }
+      module.exports = {
+        extractEmbedSection,
+        findBlockIdLine: findBlockIdLine2,
+        normalizeHeading,
+        rebaseRelativeLinks
+      };
+    }
+  });
+
   // node_modules/@marijn/find-cluster-break/src/index.js
   var rangeFrom = [];
   var rangeTo = [];
@@ -21721,7 +22021,7 @@
     @internal
     */
     get buffer() {
-      return new Buffer(this.parser.nodeSet);
+      return new Buffer2(this.parser.nodeSet);
     }
   };
   function injectGaps(ranges, rangeI, tree, offset, dummies) {
@@ -21931,7 +22231,7 @@
     });
   }
   var none4 = [];
-  var Buffer = class {
+  var Buffer2 = class {
     constructor(nodeSet2) {
       this.nodeSet = nodeSet2;
       this.content = [];
@@ -21978,7 +22278,7 @@
     @internal
     */
     toTree(nodeSet2) {
-      return new Buffer(nodeSet2).writeElements(this.children, -this.from).finish(this.type, this.to - this.from);
+      return new Buffer2(nodeSet2).writeElements(this.children, -this.from).finish(this.type, this.to - this.from);
     }
   };
   var TreeElement = class {
@@ -28129,9 +28429,11 @@
         document: readJsonScript("initial-document", ""),
         settings: readJsonScript("initial-settings", {}),
         mermaidScriptUri: readJsonScript("mermaid-script-uri", ""),
+        katexScriptUri: readJsonScript("katex-script-uri", ""),
         gitDiffChanges: readJsonScript("initial-git-diff", []),
         imageMap: readJsonScript("initial-image-map", {}),
-        reveal: readJsonScript("initial-reveal", null)
+        reveal: readJsonScript("initial-reveal", null),
+        capabilities: readJsonScript("initial-capabilities", {})
       },
       postMessage: (message) => port.postMessage(message),
       onMessage(handler) {
@@ -28160,6 +28462,7 @@
   // src/rich-editor/domain/settingsModel.js
   var mermaidPreviewSizes = ["source", "readable", "large"];
   var previewWidths = ["default", "wide"];
+  var attachmentLinkFormats = ["markdown", "wikilink"];
   function normalizeRichEditorSettings(nextSettings = {}) {
     return {
       richTheme: nextSettings.richTheme || "default",
@@ -28170,7 +28473,14 @@
         nextSettings.mermaidPreviewSize
       ),
       gherkinPreview: nextSettings.gherkinPreview !== false,
-      previewWidth: normalizePreviewWidth(nextSettings.previewWidth)
+      previewWidth: normalizePreviewWidth(nextSettings.previewWidth),
+      mathPreview: nextSettings.mathPreview !== false,
+      // Off unless turned on: the marks are a writing aid, not the look.
+      showWhitespace: nextSettings.showWhitespace === true,
+      attachmentLinkFormat: normalizeAttachmentLinkFormat(
+        nextSettings.attachmentLinkFormat
+      ),
+      aiReviewMarks: nextSettings.aiReviewMarks !== false
     };
   }
   function normalizeMermaidPreviewSize(value) {
@@ -28179,8 +28489,11 @@
   function normalizePreviewWidth(value) {
     return previewWidths.includes(value) ? value : "default";
   }
+  function normalizeAttachmentLinkFormat(value) {
+    return attachmentLinkFormats.includes(value) ? value : "markdown";
+  }
   function hasPreviewSettingChanged(previousSettings, nextSettings) {
-    return previousSettings.richTablePreview !== nextSettings.richTablePreview || previousSettings.mermaidPreview !== nextSettings.mermaidPreview || previousSettings.mermaidColorized !== nextSettings.mermaidColorized || previousSettings.mermaidPreviewSize !== nextSettings.mermaidPreviewSize || previousSettings.gherkinPreview !== nextSettings.gherkinPreview;
+    return previousSettings.richTablePreview !== nextSettings.richTablePreview || previousSettings.mermaidPreview !== nextSettings.mermaidPreview || previousSettings.mermaidColorized !== nextSettings.mermaidColorized || previousSettings.mermaidPreviewSize !== nextSettings.mermaidPreviewSize || previousSettings.gherkinPreview !== nextSettings.gherkinPreview || previousSettings.mathPreview !== nextSettings.mathPreview || previousSettings.showWhitespace !== nextSettings.showWhitespace || previousSettings.aiReviewMarks !== nextSettings.aiReviewMarks;
   }
 
   // src/rich-editor/application/settingsUseCases.js
@@ -47237,11 +47550,244 @@
     return selection.ranges.some((range) => range.from >= from3 && range.to <= to);
   }
 
+  // src/markdown/references.js
+  var FENCE = /^ {0,3}(`{3,}|~{3,})/;
+  var LINK_DEFINITION = /^ {0,3}\[((?:[^\]\\]|\\.)+)\]:[ \t]*(?:<([^>\n]*)>|(\S+))(?:[ \t]+("[^"]*"|'[^']*'|\([^)]*\)))?[ \t]*$/;
+  var FOOTNOTE_DEFINITION = /^( {0,3})\[\^([^\]\s]+)\]:[ \t]?(.*)$/;
+  function normalizeReferenceLabel(label) {
+    return String(label ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  }
+  function findCodeLineIndexes(lines) {
+    const code3 = /* @__PURE__ */ new Set();
+    let fence = null;
+    lines.forEach((text2, index) => {
+      const match2 = FENCE.exec(text2);
+      if (fence) {
+        code3.add(index);
+        if (match2 && match2[1][0] === fence[0] && match2[1].length >= fence.length && !text2.slice(match2[0].length).trim()) {
+          fence = null;
+        }
+      } else if (match2) {
+        fence = match2[1];
+        code3.add(index);
+      }
+    });
+    return code3;
+  }
+  function collectReferences(lines) {
+    const code3 = findCodeLineIndexes(lines);
+    const links = /* @__PURE__ */ new Map();
+    const footnotes = /* @__PURE__ */ new Map();
+    for (let index = 0; index < lines.length; index += 1) {
+      if (code3.has(index)) {
+        continue;
+      }
+      const text2 = lines[index];
+      const footnote = FOOTNOTE_DEFINITION.exec(text2);
+      if (footnote) {
+        const label = normalizeReferenceLabel(footnote[2]);
+        if (!footnotes.has(label)) {
+          const body2 = [footnote[3]];
+          for (let next3 = index + 1; next3 < lines.length && /^(?: {4}|\t)\S/.test(lines[next3]); next3 += 1) {
+            body2.push(lines[next3].trim());
+          }
+          footnotes.set(label, {
+            label: footnote[2],
+            text: body2.join(" ").trim(),
+            line: index,
+            markerTo: footnote[1].length + footnote[2].length + 4
+          });
+        }
+        continue;
+      }
+      const definition = LINK_DEFINITION.exec(text2);
+      if (definition && !definition[1].startsWith("^")) {
+        const label = normalizeReferenceLabel(definition[1]);
+        if (label && !links.has(label)) {
+          links.set(label, {
+            label: definition[1],
+            url: definition[2] ?? definition[3],
+            title: definition[4] ? definition[4].slice(1, -1) : "",
+            line: index
+          });
+        }
+      }
+    }
+    const references = { links, footnotes };
+    const numbers2 = /* @__PURE__ */ new Map();
+    const firstReference = /* @__PURE__ */ new Map();
+    const inlineNumbers = /* @__PURE__ */ new Map();
+    const inlineFootnotes = [];
+    let next2 = 1;
+    for (let index = 0; index < lines.length; index += 1) {
+      if (code3.has(index)) {
+        continue;
+      }
+      for (const span of findReferenceSpans(lines[index], references)) {
+        if (span.kind === "footnote" && span.defined && !numbers2.has(span.key)) {
+          numbers2.set(span.key, next2);
+          firstReference.set(span.key, { line: index, from: span.from });
+          next2 += 1;
+        } else if (span.kind === "inlineFootnote") {
+          inlineNumbers.set(`${index}:${span.from}`, next2);
+          inlineFootnotes.push({ number: next2, text: span.text, line: index, from: span.from });
+          next2 += 1;
+        }
+      }
+    }
+    return { links, footnotes, numbers: numbers2, firstReference, inlineNumbers, inlineFootnotes, code: code3 };
+  }
+  function findReferenceSpans(text2, references) {
+    const spans = [];
+    const source = String(text2 ?? "");
+    const masked = maskSkippedSpans(source);
+    const definition = FOOTNOTE_DEFINITION.exec(source);
+    let start2 = 0;
+    if (definition) {
+      const key = normalizeReferenceLabel(definition[2]);
+      const from3 = definition[1].length;
+      const to = from3 + definition[2].length + 4;
+      spans.push({ kind: "footnoteDefinition", from: from3, to, label: definition[2], key });
+      start2 = to;
+    } else if (LINK_DEFINITION.test(source)) {
+      return spans;
+    }
+    const pattern = /\^\[((?:[^\][]|\[[^\]]*\])+)\]|\[\^([^\]\s]+)\]|(!?)\[((?:[^\]\\]|\\.)+)\](?:\[((?:[^\]\\]|\\.)*)\])?/g;
+    pattern.lastIndex = start2;
+    for (let match2 = pattern.exec(masked); match2; match2 = pattern.exec(masked)) {
+      const from3 = match2.index;
+      const to = from3 + match2[0].length;
+      if (match2[1] !== void 0) {
+        spans.push({
+          kind: "inlineFootnote",
+          from: from3,
+          to,
+          text: source.slice(from3 + 2, to - 1),
+          textFrom: from3 + 2,
+          textTo: to - 1
+        });
+        continue;
+      }
+      if (match2[2] !== void 0) {
+        const key2 = normalizeReferenceLabel(match2[2]);
+        spans.push({
+          kind: "footnote",
+          from: from3,
+          to,
+          label: match2[2],
+          key: key2,
+          defined: references?.footnotes?.has(key2) === true
+        });
+        continue;
+      }
+      if (match2[3]) {
+        continue;
+      }
+      const after = masked[to] ?? "";
+      const linkText2 = match2[4];
+      const explicit = match2[5];
+      let form;
+      let labelText;
+      if (explicit === void 0) {
+        if (after === "(" || after === ":" || after === "[") {
+          continue;
+        }
+        form = "shortcut";
+        labelText = linkText2;
+      } else if (explicit.trim() === "") {
+        form = "collapsed";
+        labelText = linkText2;
+      } else {
+        form = "full";
+        labelText = explicit;
+      }
+      if (linkText2.startsWith("!") && form === "shortcut") {
+        continue;
+      }
+      const key = normalizeReferenceLabel(labelText);
+      const target = references?.links?.get(key);
+      if (!target) {
+        if (form === "full") {
+          pattern.lastIndex = from3 + linkText2.length + 2;
+        }
+        continue;
+      }
+      spans.push({
+        kind: "link",
+        from: from3,
+        to,
+        textFrom: from3 + 1,
+        textTo: from3 + 1 + linkText2.length,
+        key,
+        href: target.url,
+        title: target.title,
+        form
+      });
+    }
+    return spans;
+  }
+  function maskSkippedSpans(text2) {
+    const blank = (match2) => " ".repeat(match2.length);
+    return text2.replace(/(`+)[^`]*?\1/g, blank).replace(/!?\[\[[^[\]\n]+?\]\]/g, blank).replace(/\\[[\]]/g, "  ");
+  }
+  function footnoteNumber(references, span, lineIndex) {
+    if (span.kind === "inlineFootnote") {
+      return references?.inlineNumbers?.get(`${lineIndex}:${span.from}`) ?? null;
+    }
+    if (span.kind === "footnote" || span.kind === "footnoteDefinition") {
+      return references?.numbers?.get(span.key) ?? null;
+    }
+    return null;
+  }
+
+  // src/markdown/obsidian.js
+  var import_obsidianTags = __toESM(require_obsidianTags());
+  var HIGHLIGHT = /==([^=\s](?:[^=\n]*?[^=\s])?)==/g;
+  function maskInlineCode(text2) {
+    return String(text2 ?? "").replace(/(`+)[^`]*?\1/g, (match2) => " ".repeat(match2.length));
+  }
+  function findHighlights(text2) {
+    const highlights = [];
+    for (const match2 of maskInlineCode(text2).matchAll(HIGHLIGHT)) {
+      highlights.push({
+        from: match2.index,
+        to: match2.index + match2[0].length,
+        textFrom: match2.index + 2,
+        textTo: match2.index + match2[0].length - 2
+      });
+    }
+    return highlights;
+  }
+  function findComments(lines) {
+    const comments = [];
+    const code3 = findCodeLineIndexes(lines);
+    let open = null;
+    for (let index = 0; index < lines.length; index += 1) {
+      if (code3.has(index)) {
+        continue;
+      }
+      const text2 = maskInlineCode(lines[index]);
+      let column = text2.indexOf("%%");
+      while (column >= 0) {
+        if (open) {
+          comments.push({ ...open, toLine: index, toColumn: column + 2 });
+          open = null;
+        } else {
+          open = { fromLine: index, fromColumn: column };
+        }
+        column = text2.indexOf("%%", column + 2);
+      }
+    }
+    return comments;
+  }
+
   // src/rich-editor/presentation/codemirror/completions.js
   var LINK_TARGET_PATTERN = /!?\[[^\]]*\]\([^)\s]*$/;
   var WIKILINK_NAME_PATTERN = /\[\[([^[\]|#\n]*)$/;
   var WIKILINK_HEADING_PATTERN = /\[\[([^[\]|#\n]*)#([^[\]|\n]*)$/;
   var FENCE_PATTERN = /^\s{0,3}(`{3,}|~{3,}|:{3,})([\w+#-]*)$/;
+  var TAG_PATTERN = /(?:^|\s)#([\p{L}\p{N}\p{M}_\-/]*)$/u;
+  var TAG_CHARACTERS = /^[\p{L}\p{N}\p{M}_\-/]*$/u;
   var WORDISH_PATTERN = /[\w#/.-]+$/;
   var HOST_KIND_TYPES = {
     0: "text",
@@ -47271,6 +47817,7 @@
     const pendingHostRequests = /* @__PURE__ */ new Map();
     const pendingLinkRequests = /* @__PURE__ */ new Map();
     const pendingWikilinkRequests = /* @__PURE__ */ new Map();
+    const pendingTagRequests = /* @__PURE__ */ new Map();
     let hostAvailable = null;
     function handleHostCompletions(message) {
       const pending = pendingHostRequests.get(message.requestId);
@@ -47296,6 +47843,64 @@
       }
       pendingWikilinkRequests.delete(message.requestId);
       pending(Array.isArray(message.items) ? message.items : []);
+    }
+    function handleTagCompletions(message) {
+      const pending = pendingTagRequests.get(message.requestId);
+      if (!pending) {
+        return;
+      }
+      pendingTagRequests.delete(message.requestId);
+      pending(Array.isArray(message.items) ? message.items : []);
+    }
+    async function tagSource(context) {
+      const line = context.state.doc.lineAt(context.pos);
+      const before = line.text.slice(0, context.pos - line.from);
+      const match2 = before.match(TAG_PATTERN);
+      if (!match2 || !match2[1] && !before.slice(0, -1).trim()) {
+        return null;
+      }
+      if (isInsideCode(context.state, context.pos) || isInsideFrontmatter(context)) {
+        return null;
+      }
+      const hostItems = await requestWithTimeout(
+        pendingTagRequests,
+        { type: "requestTagCompletions" },
+        2e3
+      );
+      if (context.aborted) {
+        return null;
+      }
+      const items = /* @__PURE__ */ new Map();
+      for (const item of hostItems) {
+        const label = typeof item === "string" ? item : item?.label;
+        if (typeof label === "string" && label) {
+          items.set(label, typeof item === "object" ? item.detail : void 0);
+        }
+      }
+      const typed = match2[1];
+      for (let number2 = 1; number2 <= context.state.doc.lines; number2 += 1) {
+        const text2 = context.state.doc.line(number2).text;
+        if (!text2.includes("#")) {
+          continue;
+        }
+        for (const found of (0, import_obsidianTags.findTags)(text2)) {
+          if (!items.has(found.tag) && !(number2 === line.number && found.tag === typed)) {
+            items.set(found.tag, void 0);
+          }
+        }
+      }
+      if (items.size === 0) {
+        return null;
+      }
+      return {
+        from: context.pos - typed.length,
+        options: [...items].map(([label, detail]) => ({
+          label,
+          ...detail ? { detail: String(detail) } : {},
+          type: "text"
+        })),
+        validFor: TAG_CHARACTERS
+      };
     }
     function requestWithTimeout(pendingMap, message, timeoutMs) {
       return new Promise((resolve) => {
@@ -47471,13 +48076,22 @@
     }
     return {
       extension: autocompletion({
-        override: [fenceLanguageSource, wikilinkSource, hostCompletionSource],
+        override: [fenceLanguageSource, wikilinkSource, tagSource, hostCompletionSource],
         icons: false
       }),
       handleHostCompletions,
       handleLinkCompletions,
-      handleWikilinkCompletions
+      handleWikilinkCompletions,
+      handleTagCompletions
     };
+  }
+  function isInsideCode(state, position) {
+    for (let node = syntaxTree(state).resolveInner(position, -1); node; node = node.parent) {
+      if (["InlineCode", "FencedCode", "CodeBlock", "CodeText"].includes(node.name)) {
+        return true;
+      }
+    }
+    return false;
   }
   function isInsideFrontmatter(context) {
     const frontmatterBlock = findFrontmatterBlock(context.state.doc);
@@ -47606,6 +48220,171 @@
   }
   function slugifyHeading(title) {
     return String(title).trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc}\s-]/gu, "").replace(/\s/g, "-");
+  }
+
+  // src/rich-editor/presentation/codemirror/attachments.js
+  var MAX_BYTES = 20 * 1024 * 1024;
+  var TIMEOUT_MS = 6e4;
+  var addPlaceholder = StateEffect.define({
+    map: (value, changes) => ({ ...value, pos: changes.mapPos(value.pos, 1) })
+  });
+  var removePlaceholder = StateEffect.define();
+  var placeholderField = StateField.define({
+    create: () => [],
+    update(placeholders, transaction) {
+      let next2 = transaction.docChanged ? placeholders.map((item) => ({ ...item, pos: transaction.changes.mapPos(item.pos, 1) })) : placeholders;
+      for (const effect of transaction.effects) {
+        if (effect.is(addPlaceholder)) {
+          next2 = [...next2, effect.value];
+        } else if (effect.is(removePlaceholder)) {
+          next2 = next2.filter((item) => item.id !== effect.value);
+        }
+      }
+      return next2;
+    },
+    provide: (field2) => EditorView.decorations.from(
+      field2,
+      (placeholders) => Decoration.set(
+        placeholders.map(
+          (item) => Decoration.widget({ side: 1, widget: new PlaceholderWidget(item.name) }).range(item.pos)
+        ),
+        true
+      )
+    )
+  });
+  var PlaceholderWidget = class extends WidgetType {
+    constructor(name2) {
+      super();
+      this.name = name2;
+    }
+    eq(other) {
+      return other.name === this.name;
+    }
+    toDOM() {
+      const element = document.createElement("span");
+      element.className = "cm-attachment-placeholder";
+      element.textContent = `Saving ${this.name}\u2026`;
+      return element;
+    }
+  };
+  function createAttachmentSupport({
+    postMessage,
+    canSave,
+    getLinkFormat,
+    showError = showErrorToast
+  }) {
+    let sequence = 0;
+    const pending = /* @__PURE__ */ new Map();
+    function imageFiles(list2) {
+      return [...list2 ?? []].filter((file) => /^image\//i.test(file?.type ?? ""));
+    }
+    async function save(view2, files, pos, source) {
+      for (const [index, file] of files.entries()) {
+        const id3 = `attachment-${sequence += 1}`;
+        const name2 = source === "drop" && file.name ? file.name : `pasted ${index + 1}`;
+        if (file.size > MAX_BYTES) {
+          showError(`${file.name || "The image"} is larger than ${MAX_BYTES / 1024 / 1024} MB.`);
+          continue;
+        }
+        view2.dispatch({ effects: addPlaceholder.of({ id: id3, pos, name: file.name || "image" }) });
+        let data2;
+        try {
+          data2 = await readAsBase64(file);
+        } catch (error) {
+          finish(view2, id3, null, "The image could not be read.");
+          continue;
+        }
+        const timeout = setTimeout(() => finish(view2, id3, null, "Saving the image timed out."), TIMEOUT_MS);
+        pending.set(id3, { view: view2, timeout, separator: index > 0 ? "\n" : "" });
+        postMessage({
+          type: "saveAttachment",
+          requestId: id3,
+          name: name2,
+          mimeType: file.type,
+          data: data2,
+          source
+        });
+      }
+    }
+    function finish(view2, id3, message, error) {
+      const entry = pending.get(id3);
+      if (entry) {
+        clearTimeout(entry.timeout);
+        pending.delete(id3);
+      }
+      const placeholder = view2.state.field(placeholderField, false)?.find((item) => item.id === id3);
+      if (!placeholder) {
+        return;
+      }
+      if (error || !message?.path) {
+        view2.dispatch({ effects: removePlaceholder.of(id3) });
+        showError(error || message?.error || "The image could not be saved.");
+        return;
+      }
+      const link = getLinkFormat() === "wikilink" && message.name ? `![[${message.name}]]` : `![](${message.path})`;
+      const insert2 = `${entry?.separator ?? ""}${link}`;
+      view2.dispatch({
+        changes: { from: placeholder.pos, insert: insert2 },
+        selection: { anchor: placeholder.pos + insert2.length },
+        effects: removePlaceholder.of(id3),
+        userEvent: "input.paste"
+      });
+    }
+    function handleSaved(message) {
+      const entry = pending.get(message?.requestId);
+      if (!entry) {
+        return false;
+      }
+      finish(entry.view, message.requestId, message, message.error);
+      return true;
+    }
+    const handlers2 = EditorView.domEventHandlers({
+      paste(event, view2) {
+        if (!canSave() || view2.state.readOnly) {
+          return false;
+        }
+        const files = imageFiles(event.clipboardData?.files);
+        if (files.length === 0) {
+          return false;
+        }
+        event.preventDefault();
+        void save(view2, files, view2.state.selection.main.head, "paste");
+        return true;
+      },
+      drop(event, view2) {
+        if (!canSave() || view2.state.readOnly) {
+          return false;
+        }
+        const files = imageFiles(event.dataTransfer?.files);
+        if (files.length === 0) {
+          return false;
+        }
+        event.preventDefault();
+        const pos = view2.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view2.state.selection.main.head;
+        void save(view2, files, pos, "drop");
+        return true;
+      }
+    });
+    return { extension: [placeholderField, handlers2], handleSaved };
+  }
+  function readAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result ?? "");
+        resolve(result.slice(result.indexOf(",") + 1));
+      };
+      reader.onerror = () => reject(reader.error ?? new Error("read failed"));
+      reader.readAsDataURL(file);
+    });
+  }
+  function showErrorToast(text2) {
+    const toast = document.createElement("div");
+    toast.className = "cm-attachment-error";
+    toast.setAttribute("role", "alert");
+    toast.textContent = text2;
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 5e3);
   }
 
   // src/rich-editor/presentation/codemirror/blockSelection.js
@@ -47780,6 +48559,378 @@
       (left, right) => gitChangeOrder.indexOf(left) - gitChangeOrder.indexOf(right)
     );
   }
+
+  // src/rich-editor/domain/aiReviewLines.js
+  var ATX_HEADING = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
+  var SETEXT_UNDERLINE = /^ {0,3}(=+|-+)[ \t]*$/;
+  var FENCE2 = /^ {0,3}(`{3,}|~{3,})/;
+  var LIST_OR_QUOTE = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)|^ {0,3}>/;
+  function findHeadings(lines) {
+    const headings = [];
+    let fence = null;
+    let start2 = 0;
+    if (/^---[ \t]*$/.test(lines[0] ?? "")) {
+      const end = lines.findIndex((line, index) => index > 0 && /^(?:---|\.\.\.)[ \t]*$/.test(line));
+      if (end > 0) {
+        start2 = end + 1;
+      }
+    }
+    for (let index = start2; index < lines.length; index += 1) {
+      const line = lines[index];
+      const fenceMatch = FENCE2.exec(line);
+      if (fence) {
+        if (fenceMatch && fenceMatch[1][0] === fence[0] && fenceMatch[1].length >= fence.length && line.trim() === fenceMatch[1]) {
+          fence = null;
+        }
+        continue;
+      }
+      if (fenceMatch) {
+        fence = fenceMatch[1];
+        continue;
+      }
+      const atx = ATX_HEADING.exec(line);
+      if (atx) {
+        headings.push({ line: index, level: atx[1].length });
+        continue;
+      }
+      const underline = SETEXT_UNDERLINE.exec(lines[index + 1] ?? "");
+      if (underline && line.trim() !== "" && !LIST_OR_QUOTE.test(line) && !SETEXT_UNDERLINE.test(line)) {
+        headings.push({ line: index, level: underline[1][0] === "=" ? 1 : 2 });
+        index += 1;
+      }
+    }
+    return headings;
+  }
+  function findSectionRange(lines, line) {
+    const headings = findHeadings(lines);
+    let current = null;
+    for (const heading2 of headings) {
+      if (heading2.line > line) {
+        break;
+      }
+      current = heading2;
+    }
+    if (!current) {
+      const next3 = headings.find((heading2) => heading2.line > line);
+      return { from: 0, to: next3 ? next3.line : lines.length };
+    }
+    const next2 = headings.find(
+      (heading2) => heading2.line > current.line && heading2.level <= current.level
+    );
+    return { from: current.line, to: next2 ? next2.line : lines.length };
+  }
+
+  // src/rich-editor/presentation/codemirror/aiReviewGutter.js
+  var MENU_ITEMS = [
+    { scope: "line", label: "Mark line as reviewed" },
+    { scope: "section", label: "Mark section as reviewed" },
+    { scope: "document", label: "Mark document as reviewed" }
+  ];
+  function describeAiReviewEntry(entry) {
+    const agent = entry.agent || "an agent";
+    if (entry.commit) {
+      const subject = entry.subject ? ` \u201C${entry.subject}\u201D` : "";
+      return `Written by ${agent} in ${entry.commit}${subject} \u2014 not reviewed yet`;
+    }
+    return `Written by ${agent}, not committed \u2014 not reviewed yet`;
+  }
+  function createAiReviewGutter({ postMessage, isEnabled = () => true }) {
+    const setAiReviewLines = StateEffect.define();
+    const dropAiReviewLines = StateEffect.define();
+    let menu = null;
+    const aiReviewField = StateField.define({
+      create(state) {
+        return buildState(state, [], isEnabled());
+      },
+      update(value, transaction) {
+        let entries = value.entries;
+        let changed = false;
+        if (transaction.docChanged) {
+          entries = mapEntries(entries, transaction.changes, transaction.state.doc);
+          changed = true;
+        }
+        for (const effect of transaction.effects) {
+          if (effect.is(setAiReviewLines)) {
+            entries = entriesFromLines(transaction.state.doc, effect.value);
+            changed = true;
+          } else if (effect.is(dropAiReviewLines)) {
+            const dropped = new Set(effect.value);
+            entries = entries.filter((entry) => !dropped.has(entry.from));
+            changed = true;
+          }
+        }
+        const enabled = isEnabled();
+        return changed || enabled !== value.enabled ? buildState(transaction.state, entries, enabled) : value;
+      },
+      provide: (field2) => [
+        gutter({
+          class: "cm-ai-review-gutter",
+          renderEmptyElements: false,
+          markers: (view2) => view2.state.field(field2).markers,
+          // A preview widget (table, diagram, front matter...) stands for
+          // several lines; it carries one mark for all the agent lines it hides.
+          widgetMarker: (view2, _widget, block2) => {
+            const state = view2.state.field(field2);
+            const entries = state.enabled ? entriesInBlock(state.entries, block2) : [];
+            return entries.length > 0 ? new AiReviewMarker(entries) : null;
+          },
+          lineMarkerChange: (update2) => update2.transactions.some(
+            (transaction) => transaction.effects.some(
+              (effect) => effect.is(setAiReviewLines) || effect.is(dropAiReviewLines)
+            )
+          ) || update2.startState.field(field2).enabled !== update2.state.field(field2).enabled,
+          domEventHandlers: {
+            mousedown(view2, block2, event) {
+              const state = view2.state.field(field2);
+              const entries = state.enabled ? entriesInBlock(state.entries, block2) : [];
+              if (entries.length === 0) {
+                return false;
+              }
+              event.preventDefault();
+              openMenu(view2, entries, event);
+              return true;
+            }
+          }
+        }),
+        aiReviewTheme
+      ]
+    });
+    function update(view2, lines) {
+      if (!view2) return;
+      view2.dispatch({ effects: setAiReviewLines.of(normalizeAiReviewLines(lines)) });
+    }
+    function closeMenu() {
+      if (!menu) return;
+      menu.element.remove();
+      document.removeEventListener("pointerdown", menu.onPointerDown, true);
+      document.removeEventListener("keydown", menu.onKeyDown, true);
+      menu = null;
+    }
+    function openMenu(view2, entries, event) {
+      closeMenu();
+      const element = document.createElement("div");
+      element.className = "cm-ai-review-menu";
+      element.setAttribute("role", "menu");
+      const description = document.createElement("div");
+      description.className = "cm-ai-review-menu-description";
+      description.textContent = describeAiReviewEntry(entries[0]);
+      element.appendChild(description);
+      for (const { scope, label } of MENU_ITEMS) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "cm-ai-review-menu-item";
+        button.dataset.scope = scope;
+        button.setAttribute("role", "menuitem");
+        button.textContent = label;
+        button.addEventListener("mousedown", (buttonEvent) => buttonEvent.preventDefault());
+        button.addEventListener("click", (buttonEvent) => {
+          buttonEvent.preventDefault();
+          buttonEvent.stopPropagation();
+          closeMenu();
+          markReviewed(view2, scope, entries);
+        });
+        element.appendChild(button);
+      }
+      const bounds = view2.dom.getBoundingClientRect();
+      element.style.left = `${Math.max(0, (event.clientX ?? bounds.left) - bounds.left + 8)}px`;
+      element.style.top = `${Math.max(0, (event.clientY ?? bounds.top) - bounds.top + 4)}px`;
+      view2.dom.appendChild(element);
+      const onPointerDown = (pointerEvent) => {
+        if (!element.contains(pointerEvent.target)) {
+          closeMenu();
+        }
+      };
+      const onKeyDown = (keyEvent) => {
+        if (keyEvent.key === "Escape") {
+          keyEvent.preventDefault();
+          keyEvent.stopPropagation();
+          closeMenu();
+          view2.focus();
+        }
+      };
+      document.addEventListener("pointerdown", onPointerDown, true);
+      document.addEventListener("keydown", onKeyDown, true);
+      menu = { element, onPointerDown, onKeyDown };
+      element.querySelector("button")?.focus();
+    }
+    function markReviewed(view2, scope, clickedEntries) {
+      const state = view2.state.field(aiReviewField);
+      const doc2 = view2.state.doc;
+      let chosen;
+      if (scope === "document") {
+        chosen = state.entries;
+      } else if (scope === "section") {
+        const lineTexts = doc2.toString().split("\n");
+        const clickedLine = doc2.lineAt(clickedEntries[0].from).number - 1;
+        const range = findSectionRange(lineTexts, clickedLine);
+        chosen = state.entries.filter((entry) => {
+          const line = doc2.lineAt(entry.from).number - 1;
+          return line >= range.from && line < range.to;
+        });
+      } else {
+        chosen = clickedEntries;
+      }
+      if (chosen.length === 0) {
+        return;
+      }
+      const lines = chosen.map((entry) => doc2.lineAt(entry.from));
+      postMessage({
+        type: "markAiReviewed",
+        scope,
+        lines: lines.map((line) => line.number - 1),
+        texts: lines.map((line) => line.text)
+      });
+      view2.dispatch({ effects: dropAiReviewLines.of(chosen.map((entry) => entry.from)) });
+    }
+    return {
+      extension: aiReviewField,
+      update,
+      closeMenu,
+      // For tests and the host command: the marks as the editor shows them now.
+      entries(view2) {
+        if (!view2) return [];
+        const { entries } = view2.state.field(aiReviewField);
+        return entries.map((entry) => ({
+          line: view2.state.doc.lineAt(entry.from).number - 1,
+          agent: entry.agent,
+          commit: entry.commit,
+          subject: entry.subject
+        }));
+      }
+    };
+  }
+  var AiReviewMarker = class _AiReviewMarker extends GutterMarker {
+    constructor(entries) {
+      super();
+      this.title = entries.length > 1 ? `${describeAiReviewEntry(entries[0])} (${entries.length} lines)` : describeAiReviewEntry(entries[0]);
+    }
+    eq(other) {
+      return other instanceof _AiReviewMarker && other.title === this.title;
+    }
+    toDOM() {
+      const element = document.createElement("span");
+      element.className = "cm-ai-review-mark";
+      element.title = this.title;
+      element.setAttribute("aria-label", this.title);
+      return element;
+    }
+  };
+  AiReviewMarker.prototype.elementClass = "cm-ai-review-line";
+  function normalizeAiReviewLines(lines) {
+    if (!Array.isArray(lines)) {
+      return [];
+    }
+    return lines.filter((entry) => entry && Number.isInteger(entry.line) && entry.line >= 0).map((entry) => ({
+      line: entry.line,
+      agent: typeof entry.agent === "string" && entry.agent ? entry.agent : "an agent",
+      commit: typeof entry.commit === "string" && entry.commit ? entry.commit : null,
+      subject: typeof entry.subject === "string" ? entry.subject : null
+    }));
+  }
+  function entriesFromLines(doc2, lines) {
+    const seen = /* @__PURE__ */ new Set();
+    const entries = [];
+    for (const entry of lines) {
+      if (entry.line >= doc2.lines || seen.has(entry.line)) {
+        continue;
+      }
+      seen.add(entry.line);
+      const { line, ...info } = entry;
+      entries.push({ ...info, from: doc2.line(line + 1).from });
+    }
+    return entries.sort((left, right) => left.from - right.from);
+  }
+  function mapEntries(entries, changes, doc2) {
+    const seen = /* @__PURE__ */ new Set();
+    const mapped = [];
+    for (const entry of entries) {
+      const position = changes.mapPos(entry.from, -1, MapMode.TrackDel);
+      if (position === null) {
+        continue;
+      }
+      const from3 = doc2.lineAt(position).from;
+      if (!seen.has(from3)) {
+        seen.add(from3);
+        mapped.push({ ...entry, from: from3 });
+      }
+    }
+    return mapped.sort((left, right) => left.from - right.from);
+  }
+  function entriesInBlock(entries, block2) {
+    return entries.filter((entry) => entry.from >= block2.from && entry.from <= block2.to);
+  }
+  function buildState(state, entries, enabled) {
+    const builder = new RangeSetBuilder();
+    if (enabled) {
+      for (const entry of entries) {
+        builder.add(entry.from, entry.from, new AiReviewMarker([entry]));
+      }
+    }
+    return { entries, enabled, markers: builder.finish() };
+  }
+  var aiReviewPurple = "var(--vscode-charts-purple, #b180d7)";
+  var aiReviewTheme = EditorView.baseTheme({
+    ".cm-gutter.cm-ai-review-gutter": {
+      width: "10px",
+      minWidth: "10px",
+      borderRight: "0"
+    },
+    ".cm-ai-review-gutter .cm-gutterElement": {
+      position: "relative",
+      padding: "0"
+    },
+    ".cm-ai-review-mark": {
+      position: "absolute",
+      left: "2px",
+      top: "3px",
+      bottom: "3px",
+      width: "5px",
+      minHeight: "12px",
+      borderRadius: "3px",
+      cursor: "pointer",
+      backgroundColor: `color-mix(in srgb, ${aiReviewPurple} 80%, transparent)`
+    },
+    ".cm-ai-review-mark:hover": {
+      backgroundColor: aiReviewPurple
+    },
+    ".cm-ai-review-menu": {
+      position: "absolute",
+      zIndex: "500",
+      display: "flex",
+      flexDirection: "column",
+      minWidth: "220px",
+      maxWidth: "360px",
+      padding: "4px",
+      borderRadius: "6px",
+      border: "1px solid var(--rip-border, var(--vscode-menu-border, #454545))",
+      color: "var(--vscode-menu-foreground, var(--rip-fg))",
+      backgroundColor: "var(--vscode-menu-background, var(--rip-bg))",
+      boxShadow: "0 4px 16px rgba(0, 0, 0, 0.28)",
+      fontFamily: "var(--vscode-font-family)",
+      fontSize: "12px"
+    },
+    ".cm-ai-review-menu-description": {
+      padding: "4px 8px 6px",
+      borderBottom: `2px solid color-mix(in srgb, ${aiReviewPurple} 60%, transparent)`,
+      marginBottom: "4px",
+      opacity: "0.85"
+    },
+    ".cm-ai-review-menu-item": {
+      textAlign: "left",
+      padding: "4px 8px",
+      border: "0",
+      borderRadius: "4px",
+      color: "inherit",
+      background: "transparent",
+      font: "inherit",
+      cursor: "pointer"
+    },
+    ".cm-ai-review-menu-item:hover, .cm-ai-review-menu-item:focus": {
+      outline: "none",
+      color: "var(--vscode-menu-selectionForeground, inherit)",
+      backgroundColor: "var(--vscode-menu-selectionBackground, var(--rip-hover))"
+    }
+  });
 
   // src/rich-editor/presentation/codemirror/headingCursor.js
   var headingPrefixPattern = /^(\s{0,3})(#{1,6})(\s*)/;
@@ -48263,6 +49414,461 @@
     pointerTracking
   ];
 
+  // src/rich-editor/presentation/codemirror/referenceLinks.js
+  var REFERENCE_CHARACTERS = /[[\]^`~\\\n]/;
+  var referenceIndexField = StateField.define({
+    create(state) {
+      return buildIndex(state.doc);
+    },
+    update(index, transaction) {
+      if (!transaction.docChanged) {
+        return index;
+      }
+      let relevant = transaction.startState.doc.lines !== transaction.state.doc.lines;
+      transaction.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
+        if (relevant) {
+          return;
+        }
+        const before = transaction.startState.doc;
+        const removed = before.sliceString(fromA, toA);
+        const lineBefore = before.lineAt(fromA).text;
+        const lineAfter = transaction.state.doc.lineAt(fromB).text;
+        relevant = REFERENCE_CHARACTERS.test(removed) || REFERENCE_CHARACTERS.test(inserted.toString()) || /^ {0,3}\[/.test(lineBefore) || /^ {0,3}\[/.test(lineAfter) || /^(?: {4}|\t)/.test(lineAfter);
+      });
+      return relevant ? buildIndex(transaction.state.doc) : index;
+    }
+  });
+  function buildIndex(doc2) {
+    const lines = [];
+    for (let number2 = 1; number2 <= doc2.lines; number2 += 1) {
+      lines.push(doc2.line(number2).text);
+    }
+    return collectReferences(lines);
+  }
+  function getReferenceIndex(state) {
+    return state.field(referenceIndexField, false) ?? null;
+  }
+  function referenceSpansOnLine(state, line) {
+    const index = getReferenceIndex(state);
+    if (!index || index.code?.has(line.number - 1)) {
+      return [];
+    }
+    return findReferenceSpans(line.text, index);
+  }
+  function footnoteTarget(state, key, fromDefinition) {
+    const index = getReferenceIndex(state);
+    if (!index) {
+      return null;
+    }
+    const place = fromDefinition ? index.firstReference.get(key) : index.footnotes.get(key);
+    if (!place || place.line + 1 > state.doc.lines) {
+      return null;
+    }
+    const line = state.doc.line(place.line + 1);
+    return Math.min(line.from + (fromDefinition ? place.from : 0), line.to);
+  }
+  function revealFootnote(view2, position) {
+    if (position === null || position === void 0) {
+      return false;
+    }
+    view2.dispatch({
+      selection: { anchor: position },
+      effects: EditorView.scrollIntoView(position, { y: "center" }),
+      userEvent: "select.footnote"
+    });
+    view2.focus();
+    return true;
+  }
+  var markerMark = Decoration.mark({ class: "cm-markdown-marker" });
+  var footnoteDefinitionLine = Decoration.line({ class: "cm-footnote-definition-line" });
+  function addReferenceDecorations(state, line, lineFocused, ranges, ownedRanges) {
+    const index = getReferenceIndex(state);
+    for (const span of referenceSpansOnLine(state, line)) {
+      const from3 = line.from + span.from;
+      const to = line.from + span.to;
+      ownedRanges.push({ from: from3, to });
+      if (span.kind === "link") {
+        ranges.push(
+          { from: from3, to: line.from + span.textFrom, decoration: markerMark },
+          {
+            from: line.from + span.textFrom,
+            to: line.from + span.textTo,
+            decoration: Decoration.mark({
+              class: "cm-link cm-reference-link",
+              attributes: { title: span.title || span.href }
+            })
+          },
+          { from: line.from + span.textTo, to, decoration: markerMark }
+        );
+        continue;
+      }
+      if (span.kind === "footnote" && !span.defined) {
+        ranges.push({
+          from: from3,
+          to,
+          decoration: Decoration.mark({
+            class: "cm-footnote-missing",
+            attributes: { title: `No footnote [^${span.label}] is defined` }
+          })
+        });
+        continue;
+      }
+      const number2 = footnoteNumber(index, span, line.number - 1);
+      if (span.kind === "footnoteDefinition") {
+        ranges.push({ from: line.from, to: line.from, decoration: footnoteDefinitionLine });
+        if (lineFocused) {
+          ranges.push({ from: from3, to, decoration: Decoration.mark({ class: "cm-footnote-source" }) });
+          continue;
+        }
+        ranges.push({
+          from: from3,
+          to,
+          decoration: Decoration.replace({
+            widget: new FootnoteLabelWidget(span.key, number2 ?? span.label)
+          })
+        });
+        if (number2 !== null) {
+          ranges.push({
+            from: line.to,
+            to: line.to,
+            decoration: Decoration.widget({ side: 1, widget: new FootnoteBackrefWidget(span.key) })
+          });
+        }
+        continue;
+      }
+      if (lineFocused) {
+        ranges.push({ from: from3, to, decoration: Decoration.mark({ class: "cm-footnote-source" }) });
+        continue;
+      }
+      const text2 = span.kind === "inlineFootnote" ? span.text : index?.footnotes.get(span.key)?.text ?? "";
+      ranges.push({
+        from: from3,
+        to,
+        decoration: Decoration.replace({
+          widget: new FootnoteRefWidget({
+            key: span.kind === "footnote" ? span.key : null,
+            number: number2 ?? span.label,
+            text: text2
+          })
+        })
+      });
+    }
+  }
+  function findReferenceAtOffset(state, line, offset, lineFocused) {
+    for (const span of referenceSpansOnLine(state, line)) {
+      const hitFrom = !lineFocused && span.kind === "link" ? span.textFrom : span.from;
+      const hitTo = !lineFocused && span.kind === "link" ? span.textTo : span.to;
+      if (offset < hitFrom || offset > hitTo) {
+        continue;
+      }
+      if (span.kind === "link") {
+        return { href: span.href, hitFrom, hitTo };
+      }
+      if (span.kind === "footnote" && span.defined) {
+        return { footnote: footnoteTarget(state, span.key, false), hitFrom, hitTo };
+      }
+      if (span.kind === "footnoteDefinition") {
+        const target = footnoteTarget(state, span.key, true);
+        if (target !== null) {
+          return { footnote: target, hitFrom, hitTo };
+        }
+      }
+    }
+    return null;
+  }
+  var FootnoteRefWidget = class extends WidgetType {
+    constructor({ key, number: number2, text: text2 }) {
+      super();
+      this.key = key;
+      this.number = String(number2);
+      this.text = text2;
+    }
+    eq(other) {
+      return other.key === this.key && other.number === this.number && other.text === this.text;
+    }
+    toDOM(view2) {
+      const sup = document.createElement("sup");
+      sup.className = this.key ? "cm-footnote-ref" : "cm-footnote-ref cm-footnote-inline";
+      sup.textContent = this.number;
+      sup.title = this.text;
+      sup.setAttribute("role", "link");
+      sup.addEventListener("mousedown", (event) => event.preventDefault());
+      sup.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (this.key) {
+          revealFootnote(view2, footnoteTarget(view2.state, this.key, false));
+          return;
+        }
+        const open = sup.querySelector(".cm-footnote-popover");
+        if (open) {
+          open.remove();
+          return;
+        }
+        const popover = document.createElement("span");
+        popover.className = "cm-footnote-popover";
+        popover.textContent = this.text;
+        sup.appendChild(popover);
+      });
+      return sup;
+    }
+    ignoreEvent() {
+      return true;
+    }
+  };
+  var FootnoteLabelWidget = class extends WidgetType {
+    constructor(key, number2) {
+      super();
+      this.key = key;
+      this.number = String(number2);
+    }
+    eq(other) {
+      return other.key === this.key && other.number === this.number;
+    }
+    toDOM(view2) {
+      const label = document.createElement("span");
+      label.className = "cm-footnote-label";
+      label.textContent = `${this.number}.`;
+      label.addEventListener("mousedown", (event) => event.preventDefault());
+      label.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        revealFootnote(view2, footnoteTarget(view2.state, this.key, true));
+      });
+      return label;
+    }
+    ignoreEvent() {
+      return true;
+    }
+  };
+  var FootnoteBackrefWidget = class extends WidgetType {
+    constructor(key) {
+      super();
+      this.key = key;
+    }
+    eq(other) {
+      return other.key === this.key;
+    }
+    toDOM(view2) {
+      const link = document.createElement("span");
+      link.className = "cm-footnote-backref";
+      link.textContent = "\u21A9";
+      link.title = "Back to the reference";
+      link.setAttribute("role", "link");
+      link.addEventListener("mousedown", (event) => event.preventDefault());
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        revealFootnote(view2, footnoteTarget(view2.state, this.key, true));
+      });
+      return link;
+    }
+    ignoreEvent() {
+      return true;
+    }
+  };
+  function createFootnoteSectionField({ appendInlineMarkdown: appendInlineMarkdown2 }) {
+    return StateField.define({
+      create(state) {
+        return buildFootnoteSection(state, appendInlineMarkdown2);
+      },
+      update(value, transaction) {
+        return transaction.docChanged ? buildFootnoteSection(transaction.state, appendInlineMarkdown2) : value;
+      },
+      provide: (field2) => EditorView.decorations.from(field2)
+    });
+  }
+  function buildFootnoteSection(state, appendInlineMarkdown2) {
+    const index = getReferenceIndex(state);
+    if (!index || index.footnotes.size === 0 && index.inlineFootnotes.length === 0) {
+      return Decoration.none;
+    }
+    const ranges = [];
+    for (const footnote of index.footnotes.values()) {
+      const first = state.doc.line(footnote.line + 1);
+      let last2 = first;
+      while (last2.number < state.doc.lines && /^(?: {4}|\t)\S/.test(state.doc.line(last2.number + 1).text)) {
+        last2 = state.doc.line(last2.number + 1);
+      }
+      ranges.push(Decoration.replace({ block: true }).range(first.from, last2.to));
+    }
+    const notes = [
+      ...[...index.numbers.entries()].map(([key, number2]) => ({
+        number: number2,
+        text: index.footnotes.get(key)?.text ?? ""
+      })),
+      ...index.inlineFootnotes.map(({ number: number2, text: text2 }) => ({ number: number2, text: text2 }))
+    ].sort((left, right) => left.number - right.number);
+    if (notes.length > 0) {
+      ranges.push(
+        Decoration.widget({
+          block: true,
+          side: 1,
+          widget: new FootnoteSectionWidget(notes, appendInlineMarkdown2)
+        }).range(state.doc.length)
+      );
+    }
+    return Decoration.set(ranges, true);
+  }
+  var FootnoteSectionWidget = class extends WidgetType {
+    constructor(notes, appendInlineMarkdown2) {
+      super();
+      this.notes = notes;
+      this.appendInlineMarkdown = appendInlineMarkdown2;
+    }
+    eq(other) {
+      return JSON.stringify(other.notes) === JSON.stringify(this.notes);
+    }
+    toDOM() {
+      const section = document.createElement("section");
+      section.className = "cm-footnotes";
+      const list2 = document.createElement("ol");
+      for (const note of this.notes) {
+        const item = document.createElement("li");
+        item.value = note.number;
+        this.appendInlineMarkdown(item, note.text);
+        list2.appendChild(item);
+      }
+      section.appendChild(list2);
+      return section;
+    }
+  };
+
+  // src/rich-editor/presentation/codemirror/obsidianSyntax.js
+  var COMMENT_CHARACTERS = /[%`~\n]/;
+  var CODE_NODES = /* @__PURE__ */ new Set(["InlineCode", "FencedCode", "CodeBlock", "CodeText", "HTMLBlock", "CommentBlock"]);
+  var markerMark2 = Decoration.mark({ class: "cm-markdown-marker" });
+  var blockIdMark = Decoration.mark({ class: "cm-block-id" });
+  var BLOCK_ID = /(?:^|\s)(\^[A-Za-z0-9-]+)\s*$/;
+  var highlightMark = Decoration.mark({ class: "cm-highlight" });
+  var commentMark = Decoration.mark({ class: "cm-obsidian-comment" });
+  var obsidianCommentField = StateField.define({
+    create(state) {
+      return buildComments(state);
+    },
+    update(value, transaction) {
+      if (!transaction.docChanged) {
+        return value;
+      }
+      let relevant = transaction.startState.doc.lines !== transaction.state.doc.lines;
+      transaction.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+        relevant ||= COMMENT_CHARACTERS.test(transaction.startState.doc.sliceString(fromA, toA)) || COMMENT_CHARACTERS.test(inserted.toString());
+      });
+      if (relevant) {
+        return buildComments(transaction.state);
+      }
+      const ranges = value.ranges.map((range) => ({
+        from: transaction.changes.mapPos(range.from, 1),
+        to: transaction.changes.mapPos(range.to, -1)
+      }));
+      return { ranges, hidden: buildHidden(transaction.state, ranges) };
+    },
+    provide: (field2) => EditorView.decorations.from(field2, (value) => value.hidden)
+  });
+  function buildComments(state) {
+    const { doc: doc2 } = state;
+    const ranges = [];
+    if (doc2.toString().includes("%%")) {
+      const lines = [];
+      for (let number2 = 1; number2 <= doc2.lines; number2 += 1) {
+        lines.push(doc2.line(number2).text);
+      }
+      for (const comment3 of findComments(lines)) {
+        ranges.push({
+          from: doc2.line(comment3.fromLine + 1).from + comment3.fromColumn,
+          to: doc2.line(comment3.toLine + 1).from + comment3.toColumn
+        });
+      }
+    }
+    return { ranges, hidden: buildHidden(state, ranges) };
+  }
+  function buildHidden(state, ranges) {
+    if (!state.readOnly || ranges.length === 0) {
+      return Decoration.none;
+    }
+    const { doc: doc2 } = state;
+    const hidden = [];
+    for (const { from: from3, to } of ranges) {
+      const first = doc2.lineAt(from3);
+      const last2 = doc2.lineAt(to);
+      const wholeLines = !first.text.slice(0, from3 - first.from).trim() && !last2.text.slice(to - last2.from).trim();
+      hidden.push(
+        wholeLines ? Decoration.replace({ block: true }).range(first.from, last2.to) : Decoration.replace({}).range(from3, to)
+      );
+    }
+    return Decoration.set(hidden, true);
+  }
+  function getObsidianComments(state) {
+    return state.field(obsidianCommentField, false)?.ranges ?? [];
+  }
+  function addObsidianDecorations(state, line, ranges) {
+    for (const range of getObsidianComments(state)) {
+      if (range.to < line.from || range.from > line.to) {
+        continue;
+      }
+      if (!state.readOnly) {
+        const from3 = Math.max(range.from, line.from);
+        const to = Math.min(range.to, line.to);
+        if (from3 < to) {
+          ranges.push({ from: from3, to, decoration: commentMark });
+        }
+      }
+    }
+    const blockId = line.text.includes("^") ? BLOCK_ID.exec(line.text) : null;
+    if (blockId) {
+      const from3 = line.from + blockId.index + blockId[0].indexOf("^");
+      if (!isInsideCode2(state, from3)) {
+        ranges.push({ from: from3, to: from3 + blockId[1].length, decoration: blockIdMark });
+      }
+    }
+    if (!line.text.includes("==") && !line.text.includes("#")) {
+      return;
+    }
+    const inComment3 = (position) => getObsidianComments(state).some((range) => position >= range.from && position < range.to);
+    for (const highlight of findHighlights(line.text)) {
+      const from3 = line.from + highlight.from;
+      if (isInsideCode2(state, from3) || inComment3(from3)) {
+        continue;
+      }
+      ranges.push(
+        { from: from3, to: line.from + highlight.textFrom, decoration: markerMark2 },
+        { from: line.from + highlight.textFrom, to: line.from + highlight.textTo, decoration: highlightMark },
+        { from: line.from + highlight.textTo, to: line.from + highlight.to, decoration: markerMark2 }
+      );
+    }
+    for (const tag2 of findTagsOnLine(state, line)) {
+      ranges.push({
+        from: line.from + tag2.from,
+        to: line.from + tag2.to,
+        decoration: Decoration.mark({
+          class: "cm-tag",
+          attributes: { "data-tag": tag2.tag, title: `#${tag2.tag}` }
+        })
+      });
+    }
+  }
+  function findTagsOnLine(state, line) {
+    if (!line.text.includes("#")) {
+      return [];
+    }
+    const comments = getObsidianComments(state);
+    return (0, import_obsidianTags.findTags)(line.text).filter((tag2) => {
+      const position = line.from + tag2.from;
+      return !isInsideCode2(state, position) && !isHeadingMark(state, position) && !comments.some((range) => position >= range.from && position < range.to);
+    });
+  }
+  function isHeadingMark(state, position) {
+    return syntaxTree(state).resolveInner(position, 1).name === "HeaderMark";
+  }
+  function isInsideCode2(state, position) {
+    for (let node = syntaxTree(state).resolveInner(position, 1); node; node = node.parent) {
+      if (CODE_NODES.has(node.name)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // src/rich-editor/presentation/codemirror/links.js
   function isMarkdownMarker(nodeName) {
     return [
@@ -48312,6 +49918,15 @@
         ...link.wikilink ? { wikilink: true } : {}
       };
     }
+    const reference = findReferenceAtOffset(view2.state, line, offset, lineFocused);
+    if (reference && isClickInsideTextRange(view2, line.from + reference.hitFrom, line.from + reference.hitTo, event)) {
+      return reference.footnote !== void 0 ? { footnote: reference.footnote, position } : { href: reference.href, position };
+    }
+    for (const tag2 of findTagsOnLine(view2.state, line)) {
+      if (offset >= tag2.from && offset <= tag2.to && isClickInsideTextRange(view2, line.from + tag2.from, line.from + tag2.to, event)) {
+        return { tag: tag2.tag, position };
+      }
+    }
     return null;
   }
   function collectLineLinks(text2) {
@@ -48358,6 +49973,9 @@
     return links;
   }
   function isLineFocused(state, line) {
+    if (state.readOnly) {
+      return false;
+    }
     const { head } = getFocusSelection(state).main;
     return head >= line.from && head <= line.to;
   }
@@ -53062,7 +54680,7 @@ ${rowText}` },
     flowchart: buildFlowchart,
     sequence: buildSequence,
     class: buildClass,
-    state: buildState,
+    state: buildState2,
     er: buildEr,
     gantt: buildGantt,
     pie: buildPie,
@@ -53320,7 +54938,7 @@ ${rowText}` },
       }
     });
   }
-  function buildState(context) {
+  function buildState2(context) {
     let edge = 0;
     const scopes = ["root"];
     const declared = /* @__PURE__ */ new Set();
@@ -55434,8 +57052,11 @@ ${rowText}` },
     .classGroup rect,
     .stateGroup rect { stroke-width: 1.5px !important; }
     .cluster rect { fill: #f8fafc !important; stroke: #94a3b8 !important; stroke-width: 1.4px !important; stroke-dasharray: 5 4 !important; }
-    .edgeLabel rect,
-    .labelBkg { fill: #f8fafc !important; opacity: 0.96 !important; }
+    .edgeLabel rect { fill: #f8fafc !important; opacity: 0.96 !important; }
+    /* The label box of an HTML label (inside a foreignObject) stays opaque:
+       WebKit paints a translucent box there without the SVG transforms that
+       place it, so edge labels landed at the diagram's top left (iOS). */
+    .labelBkg { background-color: #f8fafc !important; }
     .edgePath .path,
     .flowchart-link,
     .messageLine0,
@@ -58042,7 +59663,12 @@ ${rowText}` },
     isRangeInsideRanges: isRangeInsideRanges2,
     postMessage,
     refreshPreviewDecorations,
-    wikilinkClassName: wikilinkClassName2 = () => "cm-wikilink"
+    wikilinkClassName: wikilinkClassName2 = () => "cm-wikilink",
+    addInlineMathDecorations = () => {
+    },
+    // (link, state) -> a widget drawing a note embed, or null to show the
+    // embed as a link (see embeds/noteEmbeds.js).
+    createNoteEmbedWidget = () => null
   }) {
     const blockLineDecorations = ViewPlugin.fromClass(
       class {
@@ -58507,6 +60133,7 @@ ${rowText}` },
       ].join("; ");
     }
     const markdownMarker = Decoration.mark({ class: "cm-markdown-marker" });
+    const literalBracketsMark = Decoration.mark({ class: "cm-literal-brackets" });
     const codeFenceMarker = Decoration.mark({
       class: "cm-markdown-marker cm-code-fence-marker"
     });
@@ -58516,6 +60143,12 @@ ${rowText}` },
     function isCalloutMarkerLink(doc2, node) {
       const line = doc2.lineAt(node.from);
       return /^\[![\w-]+\]$/.test(doc2.sliceString(node.from, node.to)) && /^(?:\s*>)+\s*$/.test(line.text.slice(0, node.from - line.from));
+    }
+    function isInlineLinkSource(doc2, node) {
+      return doc2.sliceString(node.from, node.to).includes("](");
+    }
+    function isFootnoteDefinitionSource(doc2, node) {
+      return doc2.sliceString(node.from, Math.min(node.to, node.from + 2)) === "[^";
     }
     function hasAncestor(nodeRef, name2) {
       let node = nodeRef.node.parent;
@@ -58530,6 +60163,8 @@ ${rowText}` },
     function buildInlineDecorations(view2) {
       const ranges = [];
       const imageRanges = [];
+      const referenceRanges = [];
+      const bracketLinkRanges = [];
       const previewedBlockRanges = getPreviewedBlockRanges(view2.state);
       for (const range of view2.visibleRanges) {
         let position = range.from;
@@ -58579,6 +60214,9 @@ ${rowText}` },
             }
           }
           addWikilinkDecorations(view2.state, line, lineFocused, ranges, imageRanges);
+          addReferenceDecorations(view2.state, line, lineFocused, ranges, referenceRanges);
+          addObsidianDecorations(view2.state, line, ranges);
+          addInlineMathDecorations(view2.state, line, lineFocused, ranges);
           position = line.to + 1;
           if (position > view2.state.doc.length) break;
         }
@@ -58590,6 +60228,18 @@ ${rowText}` },
               return;
             }
             const nodeName = node.name;
+            if (nodeName === "Link" && !isInlineLinkSource(view2.state.doc, node) || nodeName === "LinkReference" && isFootnoteDefinitionSource(view2.state.doc, node)) {
+              if (!(nodeName === "Link" && isCalloutMarkerLink(view2.state.doc, node))) {
+                bracketLinkRanges.push({ from: node.from, to: node.to });
+                if (nodeName === "Link" && !rangeIntersectsRanges(node.from, node.to, referenceRanges)) {
+                  ranges.push({ from: node.from, to: node.to, decoration: literalBracketsMark });
+                }
+                return;
+              }
+            }
+            if (["LinkMark", "LinkLabel", "URL", "LinkTitle"].includes(nodeName) && isRangeInsideRanges2(node.from, node.to, bracketLinkRanges)) {
+              return;
+            }
             if (nodeName === "Link" && isCalloutMarkerLink(view2.state.doc, node)) {
               ranges.push({
                 from: node.from,
@@ -58653,7 +60303,7 @@ ${rowText}` },
       for (const link of findWikilinks(line.text)) {
         const from3 = line.from + link.from;
         const to = line.from + link.to;
-        if (isInsideCode(state, from3)) {
+        if (isInsideCode5(state, from3)) {
           continue;
         }
         if (link.embed && isImageTarget(link.target)) {
@@ -58672,6 +60322,12 @@ ${rowText}` },
           }
           continue;
         }
+        const embedWidget = link.embed && !lineFocused ? createNoteEmbedWidget(link, state) : null;
+        if (embedWidget) {
+          imageRanges.push({ from: from3, to });
+          ranges.push({ from: from3, to, decoration: Decoration.replace({ widget: embedWidget }) });
+          continue;
+        }
         const marker = Decoration.mark({ class: "cm-markdown-marker" });
         ranges.push(
           { from: from3, to: line.from + link.labelFrom, decoration: marker },
@@ -58684,7 +60340,7 @@ ${rowText}` },
         );
       }
     }
-    function isInsideCode(state, position) {
+    function isInsideCode5(state, position) {
       for (let node = syntaxTree(state).resolveInner(position, 1); node; node = node.parent) {
         if (["InlineCode", "FencedCode", "CodeBlock", "CodeText", "HTMLBlock", "CommentBlock"].includes(node.name)) {
           return true;
@@ -58739,6 +60395,643 @@ ${rowText}` },
     };
   }
 
+  // src/rich-editor/presentation/codemirror/whitespaceMarkers.js
+  var tabMark = Decoration.mark({ class: "cm-ws-tab" });
+  var ideographicMark = Decoration.mark({ class: "cm-ws-ideographic" });
+  var trailingMark = Decoration.mark({ class: "cm-ws-trailing" });
+  var hardBreakMark = Decoration.mark({
+    class: "cm-ws-trailing cm-ws-hardbreak",
+    attributes: { title: "Line break (two spaces at the end of the line)" }
+  });
+  var CODE_NODES2 = /* @__PURE__ */ new Set(["FencedCode", "CodeBlock", "CodeText", "HTMLBlock", "CommentBlock"]);
+  function createWhitespaceMarkers({ isEnabled, isRefresh }) {
+    return ViewPlugin.fromClass(
+      class {
+        constructor(view2) {
+          this.decorations = build(view2);
+        }
+        update(update) {
+          if (update.docChanged || update.viewportChanged || update.transactions.some(isRefresh)) {
+            this.decorations = build(update.view);
+          }
+        }
+      },
+      { decorations: (plugin) => plugin.decorations }
+    );
+    function build(view2) {
+      if (!isEnabled()) {
+        return Decoration.none;
+      }
+      const ranges = [];
+      const { doc: doc2 } = view2.state;
+      for (const { from: from3, to } of view2.visibleRanges) {
+        for (let position = from3; position <= to; ) {
+          const line = doc2.lineAt(position);
+          for (const mark of findWhitespaceMarks(line.text, {
+            nextLineBlank: line.number >= doc2.lines || !doc2.line(line.number + 1).text.trim(),
+            inCode: () => isInsideCode3(view2.state, line.from)
+          })) {
+            ranges.push(mark.decoration.range(line.from + mark.from, line.from + mark.to));
+          }
+          position = line.to + 1;
+        }
+      }
+      return Decoration.set(ranges, true);
+    }
+  }
+  function findWhitespaceMarks(text2, { nextLineBlank = false, inCode = () => false } = {}) {
+    const marks2 = [];
+    for (let index = 0; index < text2.length; index += 1) {
+      if (text2[index] === "	") {
+        marks2.push({ from: index, to: index + 1, decoration: tabMark, kind: "tab" });
+      } else if (text2[index] === "\u3000") {
+        marks2.push({ from: index, to: index + 1, decoration: ideographicMark, kind: "ideographic" });
+      }
+    }
+    const trailing = /[ \t\u3000]+$/.exec(text2);
+    if (trailing) {
+      const from3 = trailing.index;
+      const hardBreak = from3 > 0 && / {2,}$/.test(trailing[0]) && !nextLineBlank && !inCode();
+      marks2.push({
+        from: from3,
+        to: text2.length,
+        decoration: hardBreak ? hardBreakMark : trailingMark,
+        kind: hardBreak ? "hardbreak" : "trailing"
+      });
+    }
+    return marks2;
+  }
+  function isInsideCode3(state, position) {
+    for (let node = syntaxTree(state).resolveInner(position, 1); node; node = node.parent) {
+      if (CODE_NODES2.has(node.name)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // src/markdown/math.js
+  var FENCE3 = /^( {0,3})(`{3,}|~{3,})\s*([^\s`]*)/;
+  function findInlineMath(text2) {
+    const source = String(text2 ?? "");
+    if (!source.includes("$")) {
+      return [];
+    }
+    const found = [];
+    const masked = maskCode(source);
+    let index = 0;
+    while (index < masked.length) {
+      const start2 = masked.indexOf("$", index);
+      if (start2 < 0) {
+        break;
+      }
+      if (isEscaped(masked, start2) || masked[start2 + 1] === "$") {
+        index = start2 + (masked[start2 + 1] === "$" ? 2 : 1);
+        continue;
+      }
+      if (source[start2 + 1] === "`") {
+        const close = source.indexOf("`$", start2 + 2);
+        if (close > start2 + 1) {
+          found.push({
+            from: start2,
+            to: close + 2,
+            tex: source.slice(start2 + 2, close),
+            texFrom: start2 + 2,
+            texTo: close
+          });
+          index = close + 2;
+          continue;
+        }
+      }
+      if (!masked[start2 + 1] || /\s/.test(masked[start2 + 1])) {
+        index = start2 + 1;
+        continue;
+      }
+      const end = findClosingDollar(masked, start2 + 1);
+      if (end < 0) {
+        index = start2 + 1;
+        continue;
+      }
+      found.push({
+        from: start2,
+        to: end + 1,
+        tex: source.slice(start2 + 1, end),
+        texFrom: start2 + 1,
+        texTo: end
+      });
+      index = end + 1;
+    }
+    return found;
+  }
+  function findClosingDollar(text2, from3) {
+    for (let index = from3; index < text2.length; index += 1) {
+      if (text2[index] !== "$" || isEscaped(text2, index)) {
+        continue;
+      }
+      if (text2[index + 1] === "$") {
+        return -1;
+      }
+      if (/\s/.test(text2[index - 1])) {
+        return -1;
+      }
+      if (/[\p{N}\p{L}]/u.test(text2[index + 1] ?? "")) {
+        return -1;
+      }
+      return index;
+    }
+    return -1;
+  }
+  function isEscaped(text2, index) {
+    let backslashes = 0;
+    for (let position = index - 1; position >= 0 && text2[position] === "\\"; position -= 1) {
+      backslashes += 1;
+    }
+    return backslashes % 2 === 1;
+  }
+  function maskCode(text2) {
+    return text2.replace(
+      /(`+)[^`]*?\1/g,
+      (match2, _ticks, offset) => (
+        // $`...`$ is math, not code.
+        text2[offset - 1] === "$" ? match2 : " ".repeat(match2.length)
+      )
+    );
+  }
+  function findMathBlocks(lines) {
+    const blocks = [];
+    let fence = null;
+    for (let index = 0; index < lines.length; index += 1) {
+      const text2 = lines[index];
+      const fenceMatch = FENCE3.exec(text2);
+      if (fence) {
+        if (fenceMatch && fenceMatch[2][0] === fence.marker[0] && fenceMatch[2].length >= fence.marker.length && !text2.slice(fenceMatch[0].length).trim() && !fenceMatch[3]) {
+          if (fence.math) {
+            blocks.push({
+              fromLine: fence.line,
+              toLine: index,
+              tex: lines.slice(fence.line + 1, index).join("\n"),
+              kind: "fence"
+            });
+          }
+          fence = null;
+        }
+        continue;
+      }
+      if (fenceMatch) {
+        fence = { marker: fenceMatch[2], line: index, math: fenceMatch[3].toLowerCase() === "math" };
+        continue;
+      }
+      const single = /^ {0,3}\$\$(.+?)\$\$\s*$/.exec(text2);
+      if (single && single[1].trim()) {
+        blocks.push({ fromLine: index, toLine: index, tex: single[1].trim(), kind: "dollars" });
+        continue;
+      }
+      const open = /^ {0,3}\$\$(.*)$/.exec(text2);
+      if (!open || open[1].includes("$$")) {
+        continue;
+      }
+      for (let end = index + 1; end < lines.length; end += 1) {
+        const close = /^(.*?)\$\$\s*$/.exec(lines[end]);
+        if (close) {
+          blocks.push({
+            fromLine: index,
+            toLine: end,
+            tex: [open[1], ...lines.slice(index + 1, end), close[1]].join("\n").trim(),
+            kind: "dollars"
+          });
+          index = end;
+          break;
+        }
+        if (!lines[end].trim()) {
+          break;
+        }
+      }
+    }
+    return blocks;
+  }
+
+  // src/rich-editor/presentation/math/mathPreview.js
+  var MATH_CHARACTERS = /[$`~\n]/;
+  var CODE_NODES3 = /* @__PURE__ */ new Set(["InlineCode", "FencedCode", "CodeBlock", "CodeText", "HTMLBlock", "CommentBlock"]);
+  function createMathPreview({
+    renderer,
+    isEnabled,
+    isRefresh,
+    requestEditorMeasure: requestEditorMeasure2
+  }) {
+    class InlineMathWidget extends WidgetType {
+      constructor(tex, source) {
+        super();
+        this.tex = tex;
+        this.source = source;
+      }
+      eq(other) {
+        return other.tex === this.tex;
+      }
+      toDOM(view2) {
+        const element = document.createElement("span");
+        element.className = "cm-math cm-math-inline";
+        renderer.render(element, this.tex, {
+          displayMode: false,
+          source: this.source,
+          onRendered: () => requestEditorMeasure2(view2)
+        });
+        return element;
+      }
+      ignoreEvent() {
+        return false;
+      }
+    }
+    class MathBlockWidget extends WidgetType {
+      constructor(block2) {
+        super();
+        this.block = block2;
+      }
+      eq(other) {
+        return other.block.tex === this.block.tex && other.block.from === this.block.from;
+      }
+      get estimatedHeight() {
+        return 56 + Math.max(0, this.block.tex.split("\n").length - 1) * 22;
+      }
+      toDOM(view2) {
+        const element = document.createElement("div");
+        element.className = "cm-math cm-math-block";
+        renderer.render(element, this.block.tex, {
+          displayMode: true,
+          source: view2.state.sliceDoc(this.block.from, this.block.to),
+          onRendered: () => requestEditorMeasure2(view2)
+        });
+        element.addEventListener("mousedown", (event) => event.preventDefault());
+        element.addEventListener("click", (event) => {
+          event.preventDefault();
+          if (view2.state.readOnly) {
+            return;
+          }
+          const { doc: doc2 } = view2.state;
+          const first = doc2.lineAt(this.block.from);
+          const target = this.block.fromLine === this.block.toLine ? first : doc2.line(Math.min(first.number + 1, doc2.lines));
+          view2.dispatch({ selection: { anchor: target.from }, scrollIntoView: true });
+          view2.focus();
+        });
+        return element;
+      }
+      ignoreEvent() {
+        return false;
+      }
+    }
+    const mathBlockField = StateField.define({
+      create(state) {
+        const blocks = findBlocks(state.doc);
+        return { blocks, decorations: buildBlockDecorations(state, blocks) };
+      },
+      update(value, transaction) {
+        let { blocks } = value;
+        if (transaction.docChanged) {
+          blocks = mayChangeMath(transaction) ? findBlocks(transaction.state.doc) : blocks.map((block2) => ({
+            ...block2,
+            from: transaction.changes.mapPos(block2.from, 1),
+            to: transaction.changes.mapPos(block2.to, -1)
+          }));
+        }
+        if (!transaction.docChanged && !transaction.selection && !transaction.effects.length && !isRefresh(transaction)) {
+          return value;
+        }
+        return { blocks, decorations: buildBlockDecorations(transaction.state, blocks) };
+      },
+      provide: (field2) => EditorView.decorations.from(field2, (value) => value.decorations)
+    });
+    function findBlocks(doc2) {
+      const text2 = doc2.toString();
+      if (!text2.includes("$$") && !/^ {0,3}(`{3,}|~{3,})\s*math\b/im.test(text2)) {
+        return [];
+      }
+      const lines = text2.split("\n");
+      return findMathBlocks(lines).map((block2) => ({
+        ...block2,
+        from: doc2.line(block2.fromLine + 1).from,
+        to: doc2.line(block2.toLine + 1).to
+      }));
+    }
+    function mayChangeMath(transaction) {
+      if (transaction.startState.doc.lines !== transaction.state.doc.lines) {
+        return true;
+      }
+      let relevant = false;
+      transaction.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+        relevant ||= MATH_CHARACTERS.test(transaction.startState.doc.sliceString(fromA, toA)) || MATH_CHARACTERS.test(inserted.toString()) || // Typing inside a block changes its TeX.
+        transaction.startState.field(mathBlockField).blocks.some(
+          (block2) => fromA <= block2.to && toA >= block2.from
+        );
+      });
+      return relevant;
+    }
+    function previewedBlocks(state) {
+      if (!isEnabled()) {
+        return [];
+      }
+      const blocks = state.field(mathBlockField, false)?.blocks ?? [];
+      if (state.readOnly) {
+        return blocks;
+      }
+      const heads = getFocusSelection(state).ranges.map((range) => range.head);
+      return blocks.filter((block2) => !heads.some((head) => head >= block2.from && head <= block2.to));
+    }
+    function buildBlockDecorations(state, blocks) {
+      if (!isEnabled() || blocks.length === 0) {
+        return Decoration.none;
+      }
+      const heads = state.readOnly ? [] : getFocusSelection(state).ranges.map((range) => range.head);
+      const ranges = [];
+      for (const block2 of blocks) {
+        if (heads.some((head) => head >= block2.from && head <= block2.to)) {
+          continue;
+        }
+        ranges.push(
+          Decoration.replace({ block: true, widget: new MathBlockWidget(block2) }).range(
+            block2.from,
+            block2.to
+          )
+        );
+      }
+      return Decoration.set(ranges, true);
+    }
+    function addInlineMathDecorations(state, line, lineFocused, ranges) {
+      if (!isEnabled() || !line.text.includes("$")) {
+        return;
+      }
+      const blocks = state.field(mathBlockField, false)?.blocks ?? [];
+      if (blocks.some((block2) => line.from >= block2.from && line.to <= block2.to)) {
+        return;
+      }
+      for (const math of findInlineMath(line.text)) {
+        const from3 = line.from + math.from;
+        const to = line.from + math.to;
+        if (isInsideCode4(state, from3)) {
+          continue;
+        }
+        ranges.push({
+          from: from3,
+          to,
+          decoration: lineFocused ? Decoration.mark({ class: "cm-math-source" }) : Decoration.replace({
+            widget: new InlineMathWidget(math.tex, line.text.slice(math.from, math.to))
+          })
+        });
+      }
+    }
+    function findBlockEntry(state, neighbor, forward) {
+      const block2 = previewedBlocks(state).find(
+        (candidate) => forward ? candidate.from === neighbor.from : candidate.to === neighbor.to
+      );
+      if (!block2) {
+        return null;
+      }
+      const first = state.doc.lineAt(block2.from).number;
+      const last2 = state.doc.lineAt(block2.to).number;
+      return {
+        lineNumber: forward ? Math.min(first + 1, last2) : Math.max(last2 - 1, first),
+        effects: []
+      };
+    }
+    return {
+      mathBlockField,
+      previewedBlocks,
+      addInlineMathDecorations,
+      findBlockEntry
+    };
+  }
+  function isInsideCode4(state, position) {
+    for (let node = syntaxTree(state).resolveInner(position, 1); node; node = node.parent) {
+      if (CODE_NODES3.has(node.name)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // src/rich-editor/presentation/math/mathRenderer.js
+  var CACHE_LIMIT = 400;
+  function createMathRenderer({ katexScriptUri: katexScriptUri2 }) {
+    let loading = null;
+    const cache4 = /* @__PURE__ */ new Map();
+    function load() {
+      if (window.__richdownKatex) {
+        return Promise.resolve(window.__richdownKatex);
+      }
+      if (!katexScriptUri2) {
+        return Promise.reject(new Error("KaTeX is not available here."));
+      }
+      loading ??= new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = katexScriptUri2;
+        script.onload = () => {
+          if (window.__richdownKatex) {
+            resolve(window.__richdownKatex);
+          } else {
+            reject(new Error("The KaTeX loader did not expose KaTeX."));
+          }
+        };
+        script.onerror = () => {
+          loading = null;
+          reject(new Error("KaTeX could not be loaded."));
+        };
+        document.head.appendChild(script);
+      });
+      return loading;
+    }
+    function toHtml(katex, tex, displayMode) {
+      const key = `${displayMode ? "D" : "I"}${tex}`;
+      if (cache4.has(key)) {
+        return cache4.get(key);
+      }
+      let result;
+      try {
+        result = katex.renderToString(tex, {
+          displayMode,
+          throwOnError: true,
+          // Documents come from anywhere: no \href, \url or \htmlClass.
+          trust: false,
+          strict: "ignore",
+          output: "htmlAndMathml"
+        });
+      } catch (error) {
+        result = error instanceof Error ? error : new Error(String(error));
+      }
+      if (cache4.size >= CACHE_LIMIT) {
+        cache4.delete(cache4.keys().next().value);
+      }
+      cache4.set(key, result);
+      return result;
+    }
+    function render(element, tex, { displayMode = false, source = tex, onRendered } = {}) {
+      const draw = (katex) => {
+        const html2 = toHtml(katex, tex, displayMode);
+        element.classList.remove("cm-math-pending");
+        if (html2 instanceof Error) {
+          element.classList.add("cm-math-error");
+          element.textContent = source;
+          element.title = html2.message;
+        } else {
+          element.classList.remove("cm-math-error");
+          element.removeAttribute("title");
+          element.innerHTML = html2;
+        }
+        onRendered?.();
+      };
+      if (window.__richdownKatex) {
+        draw(window.__richdownKatex);
+        return;
+      }
+      element.classList.add("cm-math-pending");
+      element.textContent = source;
+      load().then(draw, (error) => {
+        element.classList.remove("cm-math-pending");
+        element.classList.add("cm-math-error");
+        element.title = error.message;
+        onRendered?.();
+      });
+    }
+    return { load, render };
+  }
+
+  // src/rich-editor/presentation/embeds/noteEmbeds.js
+  var embedContext = Facet.define({
+    combine: (values2) => values2[0] ?? { depth: 0, chain: [] }
+  });
+  var MAX_EMBED_DEPTH = 2;
+  function createNoteEmbeds({
+    postMessage,
+    // ({ parent, doc, extensions }) -> EditorView: a read-only Richdown view,
+    // made by the composition root, which knows the editor's extensions.
+    createEmbeddedView: createEmbeddedView2,
+    requestEditorMeasure: requestEditorMeasure2,
+    onChange = () => {
+    },
+    timeoutMs = 8e3
+  }) {
+    let sequence = 0;
+    let version = 0;
+    const cache4 = /* @__PURE__ */ new Map();
+    const pending = /* @__PURE__ */ new Map();
+    function request(target, subpath, chain3) {
+      const key = JSON.stringify([target, subpath, chain3]);
+      if (!cache4.has(key)) {
+        cache4.set(
+          key,
+          new Promise((resolve) => {
+            const requestId = `embed-${sequence += 1}`;
+            const timer = setTimeout(() => {
+              pending.delete(requestId);
+              resolve({ found: false, unanswered: true });
+            }, timeoutMs);
+            pending.set(requestId, (message) => {
+              clearTimeout(timer);
+              resolve(message ?? { found: false });
+            });
+            postMessage({ type: "readEmbed", requestId, target, subpath, chain: chain3 });
+          })
+        );
+      }
+      return cache4.get(key);
+    }
+    function handleResolved(message) {
+      const resolve = pending.get(message?.requestId);
+      if (!resolve) {
+        return false;
+      }
+      pending.delete(message.requestId);
+      resolve(message);
+      return true;
+    }
+    function invalidate() {
+      cache4.clear();
+      version += 1;
+      onChange();
+    }
+    class NoteEmbedWidget extends WidgetType {
+      constructor(link, context) {
+        super();
+        this.target = link.target;
+        this.subpath = link.heading || "";
+        this.label = link.alias || (link.heading ? `${link.target} \u203A ${link.heading}` : link.target);
+        this.depth = context.depth;
+        this.chain = context.chain;
+        this.version = version;
+      }
+      eq(other) {
+        return other.target === this.target && other.subpath === this.subpath && other.label === this.label && other.depth === this.depth && other.version === this.version && other.chain.join("\n") === this.chain.join("\n");
+      }
+      get estimatedHeight() {
+        return 120;
+      }
+      toDOM(view2) {
+        const wrapper = document.createElement("div");
+        wrapper.className = "cm-embed";
+        const header2 = document.createElement("a");
+        header2.className = "cm-embed-title cm-wikilink";
+        header2.href = "#";
+        header2.textContent = this.label;
+        header2.title = this.subpath ? `${this.target}#${this.subpath}` : this.target;
+        header2.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          postMessage({ type: "openWikilink", href: header2.title });
+        });
+        const body2 = document.createElement("div");
+        body2.className = "cm-embed-body cm-embed-loading";
+        body2.textContent = "Loading\u2026";
+        wrapper.append(header2, body2);
+        if (typeof ResizeObserver === "function") {
+          wrapper.resizeObserver = new ResizeObserver(() => requestEditorMeasure2(view2));
+          wrapper.resizeObserver.observe(wrapper);
+        }
+        request(this.target, this.subpath, this.chain).then((response) => {
+          body2.classList.remove("cm-embed-loading");
+          if (response.cycle) {
+            body2.className = "cm-embed-body cm-embed-note";
+            body2.textContent = "This note embeds itself.";
+          } else if (!response.found) {
+            wrapper.classList.add("cm-embed-missing");
+            header2.classList.add("cm-wikilink-unresolved");
+            body2.className = "cm-embed-body cm-embed-note";
+            body2.textContent = response.missingSection ? `\u201C${this.subpath}\u201D is not in ${this.target}.` : `No note named \u201C${this.target}\u201D.`;
+          } else if (typeof response.html === "string") {
+            const frame = document.createElement("iframe");
+            frame.className = "cm-embed-frame";
+            frame.setAttribute("sandbox", "");
+            frame.setAttribute("referrerpolicy", "no-referrer");
+            frame.srcdoc = response.html;
+            body2.replaceChildren(frame);
+          } else {
+            body2.textContent = "";
+            wrapper.embeddedView = createEmbeddedView2?.({
+              parent: body2,
+              doc: response.markdown ?? "",
+              extensions: [
+                EditorState.readOnly.of(true),
+                embedContext.of({
+                  depth: this.depth + 1,
+                  chain: [...this.chain, response.path].filter(Boolean)
+                })
+              ]
+            }) ?? null;
+          }
+          requestEditorMeasure2(view2);
+        });
+        return wrapper;
+      }
+      destroy(dom) {
+        dom.resizeObserver?.disconnect();
+        dom.embeddedView?.destroy();
+      }
+      // Clicks, selections and scrolling inside the embed belong to the nested
+      // editor (or the header), not to the document around it.
+      ignoreEvent() {
+        return true;
+      }
+    }
+    return { NoteEmbedWidget, handleResolved, invalidate, request };
+  }
+
   // src/rich-editor/presentation/codemirror/previewExtensions.js
   function createPreviewExtensions({
     appendInlineMarkdown: appendInlineMarkdown2,
@@ -58750,7 +61043,12 @@ ${rowText}` },
     reportError,
     requestEditorMeasure: requestEditorMeasure2,
     getSettings,
-    wikilinkClassName: wikilinkClassName2
+    wikilinkClassName: wikilinkClassName2,
+    exportMode: exportMode2 = false,
+    katexScriptUri: katexScriptUri2 = "",
+    mathRenderer: mathRenderer2 = createMathRenderer({ katexScriptUri: katexScriptUri2 }),
+    // embeds/noteEmbeds.js, when the host can read notes for ![[note]].
+    noteEmbeds: noteEmbeds2 = null
   }) {
     let previewDecorationRevision = 0;
     function safeBuildDecorations(context, build) {
@@ -58824,7 +61122,24 @@ ${rowText}` },
       isRangeInsideRanges: isRangeInsideRanges2,
       postMessage,
       refreshPreviewDecorations,
-      wikilinkClassName: wikilinkClassName2
+      wikilinkClassName: wikilinkClassName2,
+      addInlineMathDecorations: (...args) => mathPreview.addInlineMathDecorations(...args),
+      createNoteEmbedWidget: (link, state) => {
+        const context = state.facet(embedContext);
+        return noteEmbeds2 && context.depth < MAX_EMBED_DEPTH ? new noteEmbeds2.NoteEmbedWidget(link, context) : null;
+      }
+    });
+    const isRefreshTransaction = (transaction) => transaction.effects.some((effect) => effect.is(refreshPreviewDecorations));
+    const mathPreview = createMathPreview({
+      renderer: mathRenderer2,
+      isEnabled: () => getSettings().mathPreview !== false,
+      isRefresh: isRefreshTransaction,
+      requestEditorMeasure: requestEditorMeasure2
+    });
+    const whitespaceMarkers = createWhitespaceMarkers({
+      // A writing aid: never part of an export.
+      isEnabled: () => !exportMode2 && getSettings().showWhitespace === true,
+      isRefresh: isRefreshTransaction
     });
     const setActiveDetailsEdit = StateEffect.define({
       map(value, changes) {
@@ -59316,7 +61631,8 @@ ${rowText}` },
     function getPreviewedBlockRanges(state) {
       const ranges = [
         ...getPreviewedDetailsRanges(state),
-        ...getPreviewedCalloutBlocks(state).map((block2) => ({ from: block2.from, to: block2.to }))
+        ...getPreviewedCalloutBlocks(state).map((block2) => ({ from: block2.from, to: block2.to })),
+        ...mathPreview.previewedBlocks(state).map((block2) => ({ from: block2.from, to: block2.to }))
       ];
       const frontmatterBlock = findFrontmatterBlock(state.doc);
       if (frontmatterBlock) {
@@ -59636,6 +61952,10 @@ ${rowText}` },
       if (callout) {
         return sourceEntry(callout);
       }
+      const math = mathPreview.findBlockEntry(state, neighbor, forward);
+      if (math) {
+        return math;
+      }
       const detailsEdit = getActiveDetailsEdit(state);
       const details = findDetailsBlocks(state.doc).find(
         (block2) => touches(block2) && detailsEdit?.from !== block2.from
@@ -59702,6 +62022,10 @@ ${rowText}` },
     }
     return {
       extensions: [
+        referenceIndexField,
+        obsidianCommentField,
+        mathPreview.mathBlockField,
+        ...exportMode2 ? [createFootnoteSectionField({ appendInlineMarkdown: appendInlineMarkdown2 })] : [],
         frontmatterDecorationField,
         detailsDecorationField,
         calloutDecorationField,
@@ -59711,7 +62035,8 @@ ${rowText}` },
         blockLineDecorations,
         codeBlockCopyButtons,
         inlineDecorations,
-        taskCheckboxes
+        taskCheckboxes,
+        whitespaceMarkers
       ],
       blockPreviewEntryKeymap,
       refresh,
@@ -59826,8 +62151,44 @@ ${rowText}` },
     postMessage,
     requestEditorMeasure: requestEditorMeasure2,
     resolveImageSource: customResolveImageSource,
-    getWikilinkStatus = () => void 0
+    getWikilinkStatus = () => void 0,
+    // The document's reference index (markdown/references.js) and a way to
+    // move to a footnote, for references inside tables, callouts and details.
+    getReferenceIndex: getReferenceIndex2 = () => null,
+    revealFootnote: revealFootnote2 = () => {
+    },
+    // Draws a formula into an element (math/mathRenderer.js), or null when
+    // math is not drawn.
+    getMathRenderer = () => null
   }) {
+    function appendPlainText(parent, text2, from3, to, tags3) {
+      let position = from3;
+      for (const tag2 of tags3) {
+        if (tag2.from < position || tag2.to > to) {
+          continue;
+        }
+        if (tag2.from > position) {
+          parent.appendChild(document.createTextNode(text2.slice(position, tag2.from)));
+        }
+        parent.appendChild(createTagElement(tag2.tag));
+        position = tag2.to;
+      }
+      if (position < to) {
+        parent.appendChild(document.createTextNode(text2.slice(position, to)));
+      }
+    }
+    function createTagElement(tag2) {
+      const chip = document.createElement("span");
+      chip.className = "cm-tag";
+      chip.dataset.tag = tag2;
+      chip.textContent = `#${tag2}`;
+      chip.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        postMessage({ type: "openTag", tag: tag2 });
+      });
+      return chip;
+    }
     let imageRequestId = 0;
     const pendingImageRequests = /* @__PURE__ */ new Map();
     function handleResolvedImage2(message) {
@@ -59845,14 +62206,35 @@ ${rowText}` },
       return true;
     }
     function appendInlineMarkdown2(parent, text2, options = {}) {
-      const pattern = /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|(?<![\p{L}\p{N}\p{M}_])__(?<boldUnderscore>[^_\s](?:[^_]*?[^_\s])?)__(?![\p{L}\p{N}\p{M}_])|\*(?<italicStar>[^*\s][^*]*?)\*|(?<![\p{L}\p{N}\p{M}_])_(?<italicUnderscore>[^_\s](?:[^_]*?[^_\s])?)_(?![\p{L}\p{N}\p{M}_])|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|(?<bareUrl>https?:\/\/[^\s)]+)/gu;
+      const renderer = text2.includes("$") ? getMathRenderer() : null;
+      const formulas = renderer ? findInlineMath(text2) : [];
+      if (formulas.length === 0) {
+        appendInlineMarkdownText(parent, text2, options);
+        return;
+      }
+      let position = 0;
+      for (const formula of formulas) {
+        appendInlineMarkdownText(parent, text2.slice(position, formula.from), options);
+        const element = document.createElement("span");
+        element.className = "cm-math cm-math-inline";
+        renderer.render(element, formula.tex, {
+          source: text2.slice(formula.from, formula.to),
+          onRendered: options.onImageReady
+        });
+        parent.appendChild(element);
+        position = formula.to;
+      }
+      appendInlineMarkdownText(parent, text2.slice(position), options);
+    }
+    function appendInlineMarkdownText(parent, text2, options = {}) {
+      const pattern = /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|==(?<highlight>[^=\s](?:[^=]*?[^=\s])?)==|%%(?<comment>.*?)%%|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|(?<![\p{L}\p{N}\p{M}_])__(?<boldUnderscore>[^_\s](?:[^_]*?[^_\s])?)__(?![\p{L}\p{N}\p{M}_])|\*(?<italicStar>[^*\s][^*]*?)\*|(?<![\p{L}\p{N}\p{M}_])_(?<italicUnderscore>[^_\s](?:[^_]*?[^_\s])?)_(?![\p{L}\p{N}\p{M}_])|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\^\[(?<inlineFootnote>[^\]]+)\]|\[\^(?<footnoteRef>[^\]\s]+)\]|\[(?<refText>[^\]]+)\](?:\[(?<refLabel>[^\]]*)\]|(?![([:]))|(?<bareUrl>https?:\/\/[^\s)]+)/gu;
+      const references = getReferenceIndex2();
+      const tags3 = text2.includes("#") ? (0, import_obsidianTags.findTags)(text2) : [];
       let lastIndex = 0;
       for (const match2 of text2.matchAll(pattern)) {
         const groups = match2.groups || {};
         if (match2.index > lastIndex) {
-          parent.appendChild(
-            document.createTextNode(text2.slice(lastIndex, match2.index))
-          );
+          appendPlainText(parent, text2, lastIndex, match2.index, tags3);
         }
         const wikilink = groups.wikilink ? findWikilinks(groups.wikilink)[0] : null;
         if (wikilink) {
@@ -59899,6 +62281,26 @@ ${rowText}` },
           const strike = document.createElement("s");
           strike.textContent = groups.strike;
           parent.appendChild(strike);
+        } else if (groups.highlight !== void 0) {
+          const mark = document.createElement("mark");
+          mark.className = "cm-highlight";
+          mark.textContent = groups.highlight;
+          parent.appendChild(mark);
+        } else if (groups.comment !== void 0) {
+          const comment3 = document.createElement("span");
+          comment3.className = "cm-obsidian-comment";
+          comment3.textContent = match2[0];
+          parent.appendChild(comment3);
+        } else if (groups.inlineFootnote !== void 0 || groups.footnoteRef !== void 0) {
+          parent.appendChild(createFootnoteElement(groups, references) ?? document.createTextNode(match2[0]));
+        } else if (groups.refText !== void 0) {
+          const label = groups.refLabel?.trim() ? groups.refLabel : groups.refText;
+          const target = references?.links?.get(normalizeReferenceLabel(label));
+          if (target) {
+            parent.appendChild(createLinkElement(groups.refText, target.url, target.title));
+          } else {
+            parent.appendChild(document.createTextNode(match2[0]));
+          }
         } else if (groups.linkText !== void 0 || groups.bareUrl !== void 0) {
           const href = groups.bareUrl || groups.linkHrefAngle || groups.linkHref || "";
           const link = document.createElement("a");
@@ -59915,8 +62317,49 @@ ${rowText}` },
         lastIndex = match2.index + match2[0].length;
       }
       if (lastIndex < text2.length) {
-        parent.appendChild(document.createTextNode(text2.slice(lastIndex)));
+        appendPlainText(parent, text2, lastIndex, text2.length, tags3);
       }
+    }
+    function createLinkElement(text2, href, title) {
+      const link = document.createElement("a");
+      link.href = "#";
+      link.textContent = text2;
+      link.title = title || href;
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        postMessage({ type: "openLink", href });
+      });
+      return link;
+    }
+    function createFootnoteElement(groups, references) {
+      let number2;
+      let text2;
+      let key = null;
+      if (groups.inlineFootnote !== void 0) {
+        text2 = groups.inlineFootnote;
+        number2 = references?.inlineFootnotes?.find((note) => note.text === text2)?.number;
+      } else {
+        key = normalizeReferenceLabel(groups.footnoteRef);
+        const footnote = references?.footnotes?.get(key);
+        if (!footnote) {
+          return null;
+        }
+        text2 = footnote.text;
+        number2 = references.numbers.get(key);
+      }
+      const sup = document.createElement("sup");
+      sup.className = "cm-footnote-ref";
+      sup.textContent = String(number2 ?? groups.footnoteRef ?? "*");
+      sup.title = text2;
+      if (key) {
+        sup.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          revealFootnote2(key);
+        });
+      }
+      return sup;
     }
     function createWikilinkElement(wikilink) {
       const link = document.createElement("a");
@@ -60302,6 +62745,7 @@ ${rowText}` },
   }
 
   // src/rich-editor/presentation/reveal/revealTarget.js
+  var import_embedSections = __toESM(require_embedSections());
   var setRevealHighlight = StateEffect.define();
   var revealMark = Decoration.mark({ class: "cm-richdown-reveal-match" });
   var revealHighlightField = StateField.define({
@@ -60333,6 +62777,14 @@ ${rowText}` },
         heading: false
       };
     }
+    if (typeof target?.anchor === "string" && target.anchor.startsWith("^")) {
+      const index = (0, import_embedSections.findBlockIdLine)(doc2.toString(), target.anchor);
+      if (index < 0) {
+        return null;
+      }
+      const line = doc2.line(index + 1);
+      return { anchor: line.from, head: line.from, from: line.from, to: line.to, heading: false };
+    }
     if (typeof target?.anchor === "string") {
       const heading2 = findHeadingAnchor(doc2, target.anchor);
       return heading2 ? {
@@ -60353,7 +62805,7 @@ ${rowText}` },
     view2.dispatch({
       selection: { anchor: range.anchor, head: range.head },
       effects: [
-        EditorView.scrollIntoView(range.from, {
+        EditorView.scrollIntoView(visibleLineStart(view2.state.doc, range.from), {
           y: range.heading ? "start" : "center"
         }),
         setRevealHighlight.of(
@@ -60365,6 +62817,14 @@ ${rowText}` },
       view2.focus();
     }
     return true;
+  }
+  function visibleLineStart(doc2, position) {
+    const line = doc2.lineAt(position);
+    if (position !== line.from) {
+      return position;
+    }
+    const marker = line.text.match(/^ {0,3}#{1,6}[ \t]+(?=\S)/);
+    return marker ? position + marker[0].length : position;
   }
   function toOffset(doc2, position) {
     const lineNumber = clamp2(Math.trunc(Number(position?.line) || 0) + 1, 1, doc2.lines);
@@ -61962,6 +64422,11 @@ ${rowText}` },
   }
 
   // src/rich-editor/presentation/settings/settingsMenu.js
+  var BOOLEAN_TOGGLES = {
+    mathPreview: { label: "Math", message: "setMathPreview" },
+    showWhitespace: { label: "Show whitespace", message: "setShowWhitespace" },
+    aiReviewMarks: { label: "AI review marks", message: "setAiReviewMarks" }
+  };
   function createSettingsMenuController({
     getSettings,
     postMessage,
@@ -62032,6 +64497,15 @@ ${rowText}` },
       lastActionKey = actionKey;
       lastActionTime = now;
       const settings2 = getSettings();
+      const toggle = BOOLEAN_TOGGLES[item.dataset.toggleSetting];
+      if (toggle) {
+        const key = item.dataset.toggleSetting;
+        settings2[key] = !settings2[key];
+        update();
+        refreshDecorations();
+        postMessage({ type: toggle.message, value: settings2[key] });
+        return;
+      }
       if (item.dataset.theme !== void 0) {
         const theme2 = item.dataset.theme;
         settings2.richTheme = theme2;
@@ -62128,6 +64602,12 @@ ${rowText}` },
         <div class="cm-settings-menu-title">Preview</div>
         <button type="button" class="cm-settings-menu-item" data-toggle-table-preview="true"><span>Rich tables</span><span>${settings2.richTablePreview ? "On" : "Off"}</span></button>
         <button type="button" class="cm-settings-menu-item" data-toggle-gherkin-preview="true"><span>Gherkin boards</span><span>${settings2.gherkinPreview ? "On" : "Off"}</span></button>
+        ${renderToggle("mathPreview", settings2)}
+      </div>
+      <div class="cm-settings-section">
+        <div class="cm-settings-menu-title">Writing</div>
+        ${renderToggle("showWhitespace", settings2)}
+        ${renderToggle("aiReviewMarks", settings2)}
       </div>
       <div class="cm-settings-section">
         <div class="cm-settings-menu-title">Mermaid</div>
@@ -62143,7 +64623,13 @@ ${rowText}` },
     }
     return { render, update };
   }
+  function renderToggle(key, settings2) {
+    return `<button type="button" class="cm-settings-menu-item" data-toggle-setting="${key}"><span>${BOOLEAN_TOGGLES[key].label}</span><span>${settings2[key] ? "On" : "Off"}</span></button>`;
+  }
   function getActionKey(item) {
+    if (item.dataset.toggleSetting !== void 0) {
+      return `toggle:${item.dataset.toggleSetting}`;
+    }
     if (item.dataset.theme !== void 0) return `theme:${item.dataset.theme}`;
     if (item.dataset.toggleTablePreview !== void 0) return "table-preview";
     if (item.dataset.previewWidth !== void 0) {
@@ -63897,6 +66383,214 @@ ${rowText}` },
     });
   }
 
+  // src/rich-editor/presentation/styles/featureTheme.js
+  function createFeatureThemeExtension() {
+    return EditorView.theme({
+      // Whitespace marks (setting "Show whitespace"). Derived from each theme's
+      // muted text color so they stay faint on every theme.
+      "&": {
+        "--rip-whitespace": "color-mix(in srgb, var(--rip-muted) 62%, transparent)"
+      },
+      ".cm-ws-tab": {
+        position: "relative"
+      },
+      ".cm-ws-tab::before": {
+        content: '"\u2192"',
+        position: "absolute",
+        left: "0.15em",
+        top: "0",
+        color: "var(--rip-whitespace)",
+        pointerEvents: "none"
+      },
+      ".cm-ws-ideographic": {
+        boxShadow: "inset 0 0 0 1px var(--rip-whitespace)",
+        borderRadius: "2px"
+      },
+      ".cm-ws-trailing": {
+        backgroundColor: "color-mix(in srgb, var(--rip-danger) 16%, transparent)",
+        borderRadius: "2px"
+      },
+      ".cm-ws-hardbreak": {
+        backgroundColor: "color-mix(in srgb, var(--rip-accent) 18%, transparent)"
+      },
+      ".cm-ws-hardbreak::after": {
+        content: '"\u21B5"',
+        marginLeft: "1px",
+        color: "var(--rip-whitespace)",
+        pointerEvents: "none"
+      },
+      // Pasted and dropped images while the host saves them.
+      ".cm-attachment-placeholder": {
+        display: "inline-block",
+        padding: "0 0.5em",
+        border: "1px dashed var(--rip-border)",
+        borderRadius: "4px",
+        color: "var(--rip-muted)",
+        fontSize: "0.88em"
+      },
+      // Math (KaTeX).
+      ".cm-math-inline": {
+        padding: "0 0.06em"
+      },
+      ".cm-math-block": {
+        display: "block",
+        padding: "0.35em 0",
+        overflowX: "auto",
+        overflowY: "hidden",
+        textAlign: "center",
+        cursor: "text"
+      },
+      ".cm-math-block .katex-display": {
+        margin: "0.2em 0"
+      },
+      ".cm-math-source": {
+        color: "var(--rip-syntax-purple)"
+      },
+      ".cm-math-pending": {
+        color: "var(--rip-muted)",
+        fontFamily: "var(--vscode-editor-font-family, monospace)"
+      },
+      ".cm-math-error": {
+        color: "var(--rip-danger)",
+        fontFamily: "var(--vscode-editor-font-family, monospace)",
+        textDecorationLine: "underline",
+        textDecorationStyle: "wavy",
+        textDecorationColor: "var(--rip-danger)"
+      },
+      // Obsidian highlights, comments and tags.
+      ".cm-highlight": {
+        borderRadius: "3px",
+        padding: "0 0.08em",
+        color: "inherit",
+        backgroundColor: "color-mix(in srgb, #f5d90a 42%, transparent)"
+      },
+      ".cm-obsidian-comment": {
+        color: "var(--rip-muted)",
+        opacity: "0.62"
+      },
+      ".cm-tag": {
+        borderRadius: "999px",
+        padding: "0 0.42em",
+        color: "var(--rip-link)",
+        backgroundColor: "color-mix(in srgb, var(--rip-link) 13%, transparent)",
+        fontSize: "0.92em"
+      },
+      ".cm-line:not(.cm-activeLine) .cm-tag, .cm-table-preview .cm-tag, .cm-callout-preview .cm-tag": {
+        cursor: "pointer"
+      },
+      ".cm-block-id": {
+        color: "var(--rip-muted)",
+        opacity: "0.55",
+        fontSize: "0.85em"
+      },
+      // Note embeds (![[note]]).
+      ".cm-embed": {
+        display: "block",
+        margin: "0.3em 0",
+        border: "1px solid var(--rip-border)",
+        borderLeft: "3px solid var(--rip-link)",
+        borderRadius: "6px",
+        padding: "0.35em 0.9em 0.5em",
+        backgroundColor: "color-mix(in srgb, var(--rip-panel) 55%, transparent)",
+        whiteSpace: "normal"
+      },
+      ".cm-embed-title": {
+        display: "inline-block",
+        marginBottom: "0.2em",
+        color: "var(--rip-link)",
+        fontSize: "0.86em",
+        fontWeight: "650",
+        textDecoration: "none",
+        cursor: "pointer"
+      },
+      ".cm-embed-title:hover": {
+        textDecoration: "underline"
+      },
+      ".cm-embed-note, .cm-embed-loading": {
+        color: "var(--rip-muted)",
+        fontSize: "0.9em"
+      },
+      ".cm-embed.cm-embed-missing": {
+        borderStyle: "dashed",
+        opacity: "0.7"
+      },
+      ".cm-embed-frame": {
+        width: "100%",
+        minHeight: "240px",
+        border: "0"
+      },
+      // Footnotes and reference links. "[text]" without a definition is text.
+      ".cm-literal-brackets, .cm-literal-brackets *": {
+        color: "var(--rip-fg) !important",
+        textDecoration: "none !important"
+      },
+      ".cm-footnote-ref": {
+        position: "relative",
+        padding: "0 0.12em",
+        color: "var(--rip-link)",
+        fontSize: "0.72em",
+        lineHeight: "1",
+        verticalAlign: "super",
+        cursor: "pointer"
+      },
+      ".cm-footnote-ref:hover": {
+        textDecoration: "underline"
+      },
+      ".cm-footnote-popover": {
+        position: "absolute",
+        top: "1.6em",
+        left: "0",
+        zIndex: "20",
+        width: "max-content",
+        maxWidth: "min(26rem, 70vw)",
+        padding: "6px 9px",
+        border: "1px solid var(--rip-border)",
+        borderRadius: "6px",
+        color: "var(--rip-fg)",
+        backgroundColor: "var(--rip-panel)",
+        boxShadow: "0 6px 18px rgba(0, 0, 0, 0.18)",
+        fontSize: "0.86rem",
+        lineHeight: "1.5",
+        whiteSpace: "normal",
+        cursor: "default"
+      },
+      ".cm-footnote-missing": {
+        textDecorationLine: "underline",
+        textDecorationStyle: "dotted",
+        textDecorationColor: "var(--rip-danger)"
+      },
+      ".cm-footnote-source": {
+        color: "var(--rip-link)"
+      },
+      ".cm-line.cm-footnote-definition-line": {
+        color: "var(--rip-muted)",
+        fontSize: "0.92em"
+      },
+      ".cm-footnote-label": {
+        marginRight: "0.4em",
+        color: "var(--rip-link)",
+        fontWeight: "650",
+        cursor: "pointer"
+      },
+      ".cm-footnote-backref": {
+        marginLeft: "0.4em",
+        color: "var(--rip-link)",
+        cursor: "pointer"
+      },
+      ".cm-footnotes": {
+        marginTop: "1.4em",
+        paddingTop: "0.6em",
+        borderTop: "1px solid var(--rip-border)",
+        color: "var(--rip-muted)",
+        fontSize: "0.92em"
+      },
+      ".cm-footnotes ol": {
+        margin: "0",
+        paddingLeft: "1.6em"
+      }
+    });
+  }
+
   // src/rich-editor/presentation/styles/globalStyles.js
   function injectStyles() {
     if (document.querySelector("#richdown-global-styles")) {
@@ -63905,6 +66599,21 @@ ${rowText}` },
     const style2 = document.createElement("style");
     style2.id = "richdown-global-styles";
     style2.textContent = `
+    .cm-attachment-error {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      z-index: 10001;
+      max-width: min(32rem, 90vw);
+      transform: translateX(-50%);
+      border: 1px solid var(--vscode-inputValidation-errorBorder, var(--rip-danger));
+      border-radius: 6px;
+      padding: 8px 12px;
+      color: var(--rip-fg);
+      background: var(--rip-panel);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+      font: 13px var(--vscode-font-family);
+    }
     .cm-settings-root {
       position: fixed;
       right: 18px;
@@ -64989,6 +67698,7 @@ ${rowText}` },
   var initialDocument = host.initial.document ?? "";
   var initialSettings = host.initial.settings ?? {};
   var mermaidScriptUri = host.initial.mermaidScriptUri ?? "";
+  var katexScriptUri = host.initial.katexScriptUri ?? "";
   var initialGitDiffChanges = host.initial.gitDiffChanges ?? [];
   var exportImageMap = host.initial.imageMap ?? {};
   var initialReveal = host.initial.reveal ?? null;
@@ -65008,6 +67718,11 @@ ${rowText}` },
     postMessage: (message) => host.postMessage(message)
   });
   var gitDiffGutter = createGitDiffGutter(initialGitDiffChanges);
+  var aiReviewGutter = createAiReviewGutter({
+    postMessage: (message) => host.postMessage(message),
+    isEnabled: () => settings.aiReviewMarks
+  });
+  var latestAiReviewLines = [];
   var lintDecorations = createLintDecorations();
   var settingsMenu = createSettingsMenuController({
     getSettings: () => settings,
@@ -65022,11 +67737,19 @@ ${rowText}` },
     },
     onChange: () => previewExtensions.refreshInline(view)
   });
+  var mathRenderer = createMathRenderer({ katexScriptUri });
   var inlineMarkdown = createInlineMarkdownSupport({
     postMessage: (message) => host.postMessage(message),
     requestEditorMeasure,
     resolveImageSource: exportMode ? resolveExportImageSource : host.resolveImageSource,
-    getWikilinkStatus: (target) => wikilinkResolver.status(target)
+    getWikilinkStatus: (target) => wikilinkResolver.status(target),
+    getReferenceIndex: () => view ? getReferenceIndex(view.state) : null,
+    revealFootnote: (key) => {
+      if (view) {
+        revealFootnote(view, footnoteTarget(view.state, key, false));
+      }
+    },
+    getMathRenderer: () => settings.mathPreview ? mathRenderer : null
   });
   var {
     appendInlineMarkdown,
@@ -65036,9 +67759,20 @@ ${rowText}` },
     isRangeInsideRanges,
     wikilinkClassName
   } = inlineMarkdown;
+  var attachments = createAttachmentSupport({
+    postMessage: (message) => host.postMessage(message),
+    canSave: () => !readOnly2 && host.initial.capabilities?.saveAttachment === true,
+    getLinkFormat: () => settings.attachmentLinkFormat
+  });
   var markdownCompletion = createMarkdownCompletion({
     postMessage: (message) => host.postMessage(message)
   });
+  var noteEmbeds = !exportMode && host.initial.capabilities?.readEmbed === true ? createNoteEmbeds({
+    postMessage: (message) => host.postMessage(message),
+    createEmbeddedView,
+    requestEditorMeasure,
+    onChange: () => previewExtensions.refreshInline(view)
+  }) : null;
   var previewExtensions = createPreviewExtensions({
     appendInlineMarkdown,
     findMarkdownImages,
@@ -65049,7 +67783,10 @@ ${rowText}` },
     reportError: reportRichdownError,
     requestEditorMeasure,
     getSettings: () => settings,
-    wikilinkClassName
+    wikilinkClassName,
+    exportMode,
+    mathRenderer,
+    noteEmbeds
   });
   applyTheme(settings.richTheme);
   applyPreviewWidth(settings.previewWidth);
@@ -65072,6 +67809,48 @@ ${rowText}` },
     } catch (error) {
     }
     return Promise.reject(new Error("Image could not be resolved."));
+  }
+  var embeddedViewTheme = Prec.highest(
+    EditorView.theme({
+      "&": { height: "auto", backgroundColor: "transparent" },
+      ".cm-scroller": { overflow: "visible" },
+      ".cm-content": { maxWidth: "none", margin: "0", padding: "2px 0" }
+    })
+  );
+  function createEmbeddedView({ parent, doc: doc2, extensions }) {
+    return new EditorView({
+      parent,
+      state: EditorState.create({
+        doc: doc2,
+        extensions: [
+          ...extensions,
+          EditorView.editable.of(false),
+          syntaxHighlighting(markdownHighlightStyle),
+          yamlFrontmatter({ content: markdown({ extensions: GFM, codeLanguages }) }),
+          ...previewExtensions.extensions,
+          EditorView.domEventHandlers({
+            click(event, embedded) {
+              const linkTarget = findLinkAtClick(embedded, event);
+              if (!linkTarget) {
+                return false;
+              }
+              event.preventDefault();
+              if (linkTarget.footnote !== void 0) {
+                return revealFootnote(embedded, linkTarget.footnote);
+              }
+              host.postMessage(
+                linkTarget.tag !== void 0 ? { type: "openTag", tag: linkTarget.tag } : { type: linkTarget.wikilink ? "openWikilink" : "openLink", href: linkTarget.href }
+              );
+              return true;
+            }
+          }),
+          EditorView.lineWrapping,
+          createEditorThemeExtension(),
+          createFeatureThemeExtension(),
+          embeddedViewTheme
+        ]
+      })
+    });
   }
   function reportRichdownError(context, error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -65109,6 +67888,8 @@ ${rowText}` },
               EditorView.editable.of(false)
             ] : [
               gitDiffGutter.extension,
+              // Read-only files cannot be reviewed here, so no marks.
+              ...readOnly2 ? [] : [aiReviewGutter.extension],
               lintDecorations.extension,
               lineNumbers(),
               history(),
@@ -65118,6 +67899,7 @@ ${rowText}` },
               blockSelectionHighlight,
               highlightActiveLineGutter(),
               markdownCompletion.extension,
+              attachments.extension,
               createHeadingCursorFilter({
                 isLineFocused: previewExtensions.isLineFocused
               }),
@@ -65178,6 +67960,13 @@ ${rowText}` },
                   return false;
                 }
                 event.preventDefault();
+                if (linkTarget.footnote !== void 0) {
+                  return revealFootnote(view2, linkTarget.footnote);
+                }
+                if (linkTarget.tag !== void 0) {
+                  host.postMessage({ type: "openTag", tag: linkTarget.tag });
+                  return true;
+                }
                 host.postMessage({
                   type: linkTarget.wikilink ? "openWikilink" : "openLink",
                   href: linkTarget.href
@@ -65226,7 +68015,8 @@ ${rowText}` },
                 version: lastSentEditVersion
               });
             }),
-            createEditorThemeExtension()
+            createEditorThemeExtension(),
+            createFeatureThemeExtension()
           ]
         })
       });
@@ -65234,6 +68024,9 @@ ${rowText}` },
         settingsMenu.render();
         outlineNavigation.render(view);
         gitDiffGutter.update(view, latestGitDiffChanges);
+        if (!readOnly2) {
+          aiReviewGutter.update(view, latestAiReviewLines);
+        }
         lintDecorations.update(view, latestLintDiagnostics);
         if (initialReveal) {
           revealInEditor(view, initialReveal);
@@ -65265,12 +68058,29 @@ ${rowText}` },
       markdownCompletion.handleWikilinkCompletions(message);
       return;
     }
+    if (message.type === "attachmentSaved") {
+      attachments.handleSaved(message);
+      return;
+    }
+    if (message.type === "tagCompletions") {
+      markdownCompletion.handleTagCompletions(message);
+      return;
+    }
     if (message.type === "wikilinksResolved") {
       wikilinkResolver.handleResolved(message);
       return;
     }
     if (message.type === "wikilinksChanged") {
       wikilinkResolver.invalidate();
+      noteEmbeds?.invalidate();
+      return;
+    }
+    if (message.type === "embedResolved") {
+      noteEmbeds?.handleResolved(message);
+      return;
+    }
+    if (message.type === "embedsChanged") {
+      noteEmbeds?.invalidate();
       return;
     }
     if (message.type === "reveal") {
@@ -65286,6 +68096,13 @@ ${rowText}` },
     if (message.type === "gitDiff") {
       latestGitDiffChanges = message.changes || [];
       gitDiffGutter.update(view, latestGitDiffChanges);
+      return;
+    }
+    if (message.type === "aiReview") {
+      latestAiReviewLines = message.lines || [];
+      if (!readOnly2) {
+        aiReviewGutter.update(view, latestAiReviewLines);
+      }
       return;
     }
     if (message.type === "lintDiagnostics") {

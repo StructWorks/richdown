@@ -28,132 +28,6 @@
             "rules": {
               "type": "object",
               "properties": {
-                "ja-no-zenkaku-alnum": {
-                  "description": "Japanese: convert full-width alphanumerics to half width (ＡＢＣ１２３ -> ABC123). Default: off.",
-                  "default": false,
-                  "anyOf": [
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "const": "off"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "enabled": {
-                          "type": "boolean"
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  ]
-                },
-                "ja-space-between-half-and-full-width": {
-                  "description": "Japanese: remove (\"never\") or add (\"always\") the space between Japanese text and half-width alphanumerics. Default: off.",
-                  "default": false,
-                  "anyOf": [
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "const": "off"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "enabled": {
-                          "type": "boolean"
-                        },
-                        "space": {
-                          "enum": [
-                            "never",
-                            "always"
-                          ],
-                          "default": "never"
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  ]
-                },
-                "ja-punctuation": {
-                  "description": "Japanese: convert punctuation to one pair, 、。 or ，．. Marks between digits, as in ３．５, are kept. Default: off.",
-                  "default": false,
-                  "anyOf": [
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "const": "off"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "enabled": {
-                          "type": "boolean"
-                        },
-                        "style": {
-                          "enum": [
-                            "、。",
-                            "，．"
-                          ],
-                          "default": "、。"
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  ]
-                },
-                "ja-no-halfwidth-kana": {
-                  "description": "Japanese: convert half-width katakana to full width (ｶﾀｶﾅ -> カタカナ). Default: off.",
-                  "default": false,
-                  "anyOf": [
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "const": "off"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "enabled": {
-                          "type": "boolean"
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  ]
-                },
-                "ja-symbol-width": {
-                  "description": "Japanese: convert exclamation and question marks and parentheses in Japanese text to full width (！？（）) or half width (!?()). Default: off.",
-                  "default": false,
-                  "anyOf": [
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "const": "off"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "enabled": {
-                          "type": "boolean"
-                        },
-                        "style": {
-                          "enum": [
-                            "fullwidth",
-                            "halfwidth"
-                          ],
-                          "default": "fullwidth"
-                        }
-                      },
-                      "additionalProperties": false
-                    }
-                  ]
-                },
                 "heading-style": {
                   "description": "Convert single-line setext headings (underlined with === or ---) to ATX headings (# Heading).",
                   "default": true,
@@ -441,6 +315,132 @@
                       "properties": {
                         "enabled": {
                           "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "ja-no-zenkaku-alnum": {
+                  "description": "Japanese: convert full-width alphanumerics to half width (ＡＢＣ１２３ -> ABC123). Default: off.",
+                  "default": false,
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "const": "off"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "ja-space-between-half-and-full-width": {
+                  "description": "Japanese: remove (\"never\") or add (\"always\") the space between Japanese text and half-width alphanumerics. Default: off.",
+                  "default": false,
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "const": "off"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "space": {
+                          "enum": [
+                            "never",
+                            "always"
+                          ],
+                          "default": "never"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "ja-punctuation": {
+                  "description": "Japanese: convert punctuation to one pair, 、。 or ，．. Marks between digits, as in ３．５, are kept. Default: off.",
+                  "default": false,
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "const": "off"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "style": {
+                          "enum": [
+                            "、。",
+                            "，．"
+                          ],
+                          "default": "、。"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "ja-no-halfwidth-kana": {
+                  "description": "Japanese: convert half-width katakana to full width (ｶﾀｶﾅ -> カタカナ). Default: off.",
+                  "default": false,
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "const": "off"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "ja-symbol-width": {
+                  "description": "Japanese: convert exclamation and question marks and parentheses in Japanese text to full width (！？（）) or half width (!?()). Default: off.",
+                  "default": false,
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "const": "off"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "style": {
+                          "enum": [
+                            "fullwidth",
+                            "halfwidth"
+                          ],
+                          "default": "fullwidth"
                         }
                       },
                       "additionalProperties": false
@@ -964,6 +964,74 @@
                 },
                 "no-empty-links": {
                   "description": "Links should have a destination. Default: warning.",
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "enum": [
+                        "error",
+                        "warning",
+                        "info",
+                        "hint",
+                        "off"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "severity": {
+                          "enum": [
+                            "error",
+                            "warning",
+                            "info",
+                            "hint"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "no-undefined-footnotes": {
+                  "description": "Footnote references ([^1]) should have a definition ([^1]: text). Default: warning.",
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "enum": [
+                        "error",
+                        "warning",
+                        "info",
+                        "hint",
+                        "off"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "severity": {
+                          "enum": [
+                            "error",
+                            "warning",
+                            "info",
+                            "hint"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "no-unused-footnotes": {
+                  "description": "Footnote definitions should be referenced somewhere in the document. Default: info.",
                   "anyOf": [
                     {
                       "type": "boolean"
@@ -1573,9 +1641,230 @@
                       "additionalProperties": false
                     }
                   ]
+                },
+                "ai-broken-reference": {
+                  "description": "AI instruction files: @path imports, relative links, and file paths in code spans should point to files that exist. Code blocks are not checked. Default: warning.",
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "enum": [
+                        "error",
+                        "warning",
+                        "info",
+                        "hint",
+                        "off"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "severity": {
+                          "enum": [
+                            "error",
+                            "warning",
+                            "info",
+                            "hint"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "ai-skill-frontmatter": {
+                  "description": "AI instruction files: SKILL.md needs front matter with a name (lowercase letters, digits, and hyphens, up to 64 characters) and a description (up to 1024 characters). Default: error.",
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "enum": [
+                        "error",
+                        "warning",
+                        "info",
+                        "hint",
+                        "off"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "severity": {
+                          "enum": [
+                            "error",
+                            "warning",
+                            "info",
+                            "hint"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "ai-duplicate-instruction": {
+                  "description": "AI instruction files: the same or a nearly identical instruction should not appear twice; repeated instructions waste context and may conflict. Default: warning.",
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "enum": [
+                        "error",
+                        "warning",
+                        "info",
+                        "hint",
+                        "off"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "severity": {
+                          "enum": [
+                            "error",
+                            "warning",
+                            "info",
+                            "hint"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "ai-token-budget": {
+                  "description": "AI instruction files: the approximate token count should stay within the budget, since agents load the file into their context. Default: off.",
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "enum": [
+                        "error",
+                        "warning",
+                        "info",
+                        "hint",
+                        "off"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "severity": {
+                          "enum": [
+                            "error",
+                            "warning",
+                            "info",
+                            "hint"
+                          ]
+                        },
+                        "maxTokens": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "default": 5000
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "ai-heading-structure": {
+                  "description": "AI instruction files: long stretches of text should be organized under headings, and headings should not nest deeper than maxDepth. Default: info.",
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "enum": [
+                        "error",
+                        "warning",
+                        "info",
+                        "hint",
+                        "off"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "severity": {
+                          "enum": [
+                            "error",
+                            "warning",
+                            "info",
+                            "hint"
+                          ]
+                        },
+                        "maxDepth": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "default": 4
+                        },
+                        "maxLinesWithoutHeading": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "default": 40
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
                 }
               },
               "additionalProperties": false
+            },
+            "aiInstructions": {
+              "description": "AI agent instruction files (CLAUDE.md, AGENTS.md, SKILL.md, ...), the only files the ai-* lint rules run on. Set to false to turn those rules off everywhere.",
+              "anyOf": [
+                {
+                  "type": "boolean",
+                  "const": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "default": [
+                        "CLAUDE.md",
+                        "CLAUDE.local.md",
+                        "AGENTS.md",
+                        "AGENT.md",
+                        "GEMINI.md",
+                        "SKILL.md",
+                        ".github/copilot-instructions.md",
+                        ".github/instructions/*.instructions.md",
+                        ".claude/agents/*.md",
+                        ".claude/commands/**/*.md",
+                        ".cursor/rules/**/*.{md,mdc}",
+                        ".windsurf/rules/*.md"
+                      ],
+                      "description": "File names, or path globs matched against the end of the path (\"*\" within a folder, \"**/\" across folders, \"{a,b}\" alternatives). Case is ignored. Replaces the default list."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
             }
           },
           "additionalProperties": false

@@ -10,6 +10,10 @@
 //   <!-- richdown-lint-disable rule-a -->  ...  <!-- richdown-lint-enable rule-a -->
 //
 // A directive without rule names applies to every rule.
+//
+// Rules marked `aiInstructions` only run on AI agent instruction files
+// (CLAUDE.md, AGENTS.md, SKILL.md, ...; see src/host/aiInstructionRules.js),
+// which lintMarkdown recognizes by the file path in its third argument.
 
 const {
   collectSuppressions,
@@ -27,6 +31,14 @@ const {
   maskNonProse,
   mixedStyleOptions,
 } = require("./japaneseRules");
+const {
+  checkBrokenReferences,
+  checkDuplicateInstructions,
+  checkHeadingStructure,
+  checkSkillFrontMatter,
+  checkTokenBudget,
+  describeLintedFile,
+} = require("./aiInstructionRules");
 
 const lintRules = [
   {
@@ -105,6 +117,17 @@ const lintRules = [
     name: "no-empty-links",
     description: "Links should have a destination.",
     run: checkEmptyLinks,
+  },
+  {
+    name: "no-undefined-footnotes",
+    description: "Footnote references ([^1]) should have a definition ([^1]: text).",
+    run: checkUndefinedFootnotes,
+  },
+  {
+    name: "no-unused-footnotes",
+    description: "Footnote definitions should be referenced somewhere in the document.",
+    defaultSeverity: "info",
+    run: checkUnusedFootnotes,
   },
   {
     name: "no-reversed-links",
@@ -203,21 +226,68 @@ const lintRules = [
     options: japaneseLineRules["ja-symbol-width"].options,
     run: (context) => checkJapaneseLines(context, "ja-symbol-width"),
   },
+  // AI agent instruction file rules (src/host/aiInstructionRules.js). They run
+  // only on the files "lint.aiInstructions.files" names.
+  {
+    name: "ai-broken-reference",
+    description: "AI instruction files: @path imports, relative links, and file paths in code spans should point to files that exist. Code blocks are not checked.",
+    aiInstructions: true,
+    run: checkBrokenReferences,
+  },
+  {
+    name: "ai-skill-frontmatter",
+    description: "AI instruction files: SKILL.md needs front matter with a name (lowercase letters, digits, and hyphens, up to 64 characters) and a description (up to 1024 characters).",
+    aiInstructions: true,
+    defaultSeverity: "error",
+    run: checkSkillFrontMatter,
+  },
+  {
+    name: "ai-duplicate-instruction",
+    description: "AI instruction files: the same or a nearly identical instruction should not appear twice; repeated instructions waste context and may conflict.",
+    aiInstructions: true,
+    run: checkDuplicateInstructions,
+  },
+  {
+    name: "ai-token-budget",
+    description: "AI instruction files: the approximate token count should stay within the budget, since agents load the file into their context.",
+    aiInstructions: true,
+    // Off unless turned on: the status bar shows the count either way.
+    defaultEnabled: false,
+    options: { maxTokens: { type: "integer", minimum: 1, default: 5000 } },
+    run: checkTokenBudget,
+  },
+  {
+    name: "ai-heading-structure",
+    description: "AI instruction files: long stretches of text should be organized under headings, and headings should not nest deeper than maxDepth.",
+    aiInstructions: true,
+    defaultSeverity: "info",
+    options: {
+      maxDepth: { type: "integer", minimum: 1, default: 4 },
+      maxLinesWithoutHeading: { type: "integer", minimum: 1, default: 40 },
+    },
+    run: checkHeadingStructure,
+  },
 ];
 
 const severities = ["error", "warning", "info", "hint"];
 
 // `rules` maps a rule name to { severity, options }, or to null/undefined when
-// the rule is off.
-function lintMarkdown(text, rules) {
+// the rule is off. `fileOptions` describes the linted file for the rules that
+// depend on it; every field is optional:
+//
+//   { filePath, workspaceRoot, homeDir, fileExists(absolutePath), aiInstructionFiles }
+//
+// Without a filePath, the AI instruction file rules do not run.
+function lintMarkdown(text, rules, fileOptions = {}) {
   const source = String(text ?? "");
   const structure = scanMarkdown(source);
   const suppressions = collectSuppressions(structure);
+  const file = describeLintedFile(fileOptions || {});
   const diagnostics = [];
 
   for (const rule of lintRules) {
     const setting = rules?.[rule.name];
-    if (!setting) {
+    if (!setting || (rule.aiInstructions && !file.isAiInstructionFile)) {
       continue;
     }
     const context = {
@@ -225,6 +295,7 @@ function lintMarkdown(text, rules) {
       structure,
       lines: structure.lines,
       options: setting.options || {},
+      file,
     };
     for (const problem of rule.run(context)) {
       if (suppressions.isSuppressed(rule.name, problem.line)) {
@@ -514,6 +585,58 @@ function checkEmptyLinks({ lines }) {
     }
   }
   return problems;
+}
+
+// Footnote definitions ([^label]: text) and references ([^label]) outside
+// code, with labels matched without regard to case, like the editor does.
+const FOOTNOTE_DEFINITION = /^ {0,3}\[\^([^\]\s]+)\]:/;
+
+function collectFootnotes(lines) {
+  const definitions = new Map();
+  const references = [];
+  for (const { info, text } of inlineLines(lines)) {
+    const definition = FOOTNOTE_DEFINITION.exec(text);
+    const key = definition ? definition[1].toLowerCase() : null;
+    if (definition && !definitions.has(key)) {
+      definitions.set(key, { line: info.index, from: text.indexOf("["), to: definition[0].length - 1 });
+    }
+    const start = definition ? definition[0].length : 0;
+    for (const match of text.slice(start).matchAll(/\[\^([^\]\s]+)\]/g)) {
+      references.push({
+        key: match[1].toLowerCase(),
+        label: match[1],
+        line: info.index,
+        from: start + match.index,
+        to: start + match.index + match[0].length,
+      });
+    }
+  }
+  return { definitions, references };
+}
+
+function checkUndefinedFootnotes({ lines }) {
+  const { definitions, references } = collectFootnotes(lines);
+  return references
+    .filter((reference) => !definitions.has(reference.key))
+    .map((reference) => ({
+      line: reference.line,
+      from: reference.from,
+      to: reference.to,
+      message: `Footnote [^${reference.label}] has no definition.`,
+    }));
+}
+
+function checkUnusedFootnotes({ lines }) {
+  const { definitions, references } = collectFootnotes(lines);
+  const used = new Set(references.map((reference) => reference.key));
+  return [...definitions]
+    .filter(([key]) => !used.has(key))
+    .map(([key, definition]) => ({
+      line: definition.line,
+      from: definition.from,
+      to: definition.to,
+      message: `Footnote [^${key}] is never referenced.`,
+    }));
 }
 
 function checkReversedLinks({ lines }) {

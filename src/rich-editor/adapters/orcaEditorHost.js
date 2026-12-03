@@ -14,10 +14,14 @@
 // - images come from the plugin's worker (adapters/orcaImageLoader.js), which
 //   finds the open file by its text and reads the images next to it;
 // - web links open through orca.shell, and links within the document scroll to
-//   their target. Other requests that need the file system (links to other
-//   files, wikilinks, path completions) are answered empty so the editor shows
-//   them the way it does without a host.
+//   their target; wikilinks to other notes open them through the worker, and
+//   the worker reads embedded notes, saves pasted images and lists tags.
+//   Other requests that need the file system (links to other files, path
+//   completions) are answered empty so the editor shows them the way it does
+//   without a host;
+// - AI review marks come from the worker too (adapters/orcaAiReview.js).
 import {
+  attachmentLinkFormats,
   mermaidPreviewSizes,
   normalizeRichEditorSettings,
   previewWidths,
@@ -27,6 +31,7 @@ import { normalizeLineEndings } from "../domain/textChange.js";
 import { mergeText } from "../domain/textMerge.js";
 import { fingerprintText } from "../domain/textFingerprint.js";
 import { createOrcaImageLoader } from "./orcaImageLoader.js";
+import { createOrcaAiReview } from "./orcaAiReview.js";
 
 const CRLF = "\r\n";
 const LF = "\n";
@@ -50,6 +55,13 @@ const SETTING_MESSAGES = {
     key: "previewWidth",
     accepts: (value) => previewWidths.includes(value),
   },
+  setMathPreview: { key: "mathPreview", accepts: isBoolean },
+  setShowWhitespace: { key: "showWhitespace", accepts: isBoolean },
+  setAiReviewMarks: { key: "aiReviewMarks", accepts: isBoolean },
+  setAttachmentLinkFormat: {
+    key: "attachmentLinkFormat",
+    accepts: (value) => attachmentLinkFormats.includes(value),
+  },
 };
 
 export async function createOrcaEditorHost({
@@ -58,6 +70,7 @@ export async function createOrcaEditorHost({
   format,
   parseLinkFragment,
   mermaidScriptUri,
+  katexScriptUri = "",
   lintDelayMs = 300,
   sessionDebounceMs = 150,
   copyText = copyToClipboard,
@@ -83,6 +96,9 @@ export async function createOrcaEditorHost({
 
   syncColorSchemeClass();
   orca.on?.("theme", () => syncColorSchemeClass());
+  // Orca does not tell the frame when other files change; embedded notes are
+  // read again when the person comes back to the editor.
+  window.addEventListener?.("focus", () => deliver({ type: "embedsChanged" }));
 
   // The text as the file was opened identifies the file; it is looked up the
   // first time an image needs the document's folder.
@@ -94,30 +110,42 @@ export async function createOrcaEditorHost({
     }
     return orca.plugin.request(name, input, { timeoutMs: requestTimeoutMs });
   };
+  const locateDocument = () => {
+    documentLocation ??= requestWorker("richdown.locateDocument", {
+      fingerprint: fingerprintText(openedText),
+      byteLength: new TextEncoder().encode(openedText).length,
+    }).then(
+      (location) => ({
+        documentPaths: location?.documentPaths ?? [],
+        workspaceRoot: location?.workspaceRoot ?? null,
+      }),
+      (error) => {
+        console.warn("[Richdown] Could not find the open file", error);
+        documentLocation = null;
+        return { documentPaths: [], workspaceRoot: null };
+      },
+    );
+    return documentLocation;
+  };
   const imageLoader = createOrcaImageLoader({
     request: requestWorker,
-    locateDocument: () => {
-      documentLocation ??= requestWorker("richdown.locateDocument", {
-        fingerprint: fingerprintText(openedText),
-        byteLength: new TextEncoder().encode(openedText).length,
-      }).then(
-        (location) => ({
-          documentPaths: location?.documentPaths ?? [],
-          workspaceRoot: location?.workspaceRoot ?? null,
-        }),
-        (error) => {
-          console.warn("[Richdown] Could not find the open file for its images", error);
-          documentLocation = null;
-          return { documentPaths: [], workspaceRoot: null };
-        },
-      );
-      return documentLocation;
-    },
+    locateDocument,
+  });
+  const aiReview = createOrcaAiReview({
+    request: requestWorker,
+    hasWorker: () => typeof orca.plugin?.request === "function",
+    locateDocument,
+    deliver: (message) => deliver(message),
+    getText: () => toFileText(currentText),
+    isEnabled: () => pluginSettings.aiReviewMarks !== false,
   });
 
   session.onReplace((value) => {
+    const previousText = currentText;
     lineEnding = detectLineEnding(value) ?? lineEnding;
     currentText = normalizeLineEndings(value);
+    // Outside writes are an agent's (or another program's) lines.
+    aiReview.recordOutsideChange(previousText, currentText);
     deliver({ type: "update", text: currentText });
     scheduleLint(0);
   });
@@ -132,6 +160,7 @@ export async function createOrcaEditorHost({
     if (pluginSettings.lintEnabled !== previousLintEnabled) {
       scheduleLint(0);
     }
+    aiReview.schedule(0);
   });
 
   // Replies arrive after the request returns, as window messages do in VS
@@ -197,6 +226,9 @@ export async function createOrcaEditorHost({
   const handlers = {
     ready() {
       scheduleLint(0);
+      if (session.readOnly !== true) {
+        aiReview.start();
+      }
     },
     edit(message) {
       if (typeof message.text !== "string") {
@@ -205,6 +237,10 @@ export async function createOrcaEditorHost({
       currentText = message.text;
       session.change(toFileText(message.text));
       scheduleLint();
+      aiReview.schedule();
+    },
+    markAiReviewed(message) {
+      void aiReview.markReviewed(message);
     },
     formatDocument: applyFormat,
     openLink(message) {
@@ -223,6 +259,73 @@ export async function createOrcaEditorHost({
     },
     requestHostCompletions(message) {
       deliver({ type: "hostCompletions", requestId: message.requestId, items: [] });
+    },
+    readEmbed(message) {
+      locateDocument()
+        .then(({ documentPaths, workspaceRoot }) =>
+          requestWorker("richdown.readEmbed", {
+            target: message.target,
+            subpath: message.subpath,
+            chain: message.chain,
+            documentPaths,
+            workspaceRoot,
+          }),
+        )
+        .then(
+          (result) => result ?? { found: false },
+          () => ({ found: false }),
+        )
+        .then((result) => deliver({ type: "embedResolved", requestId: message.requestId, ...result }));
+    },
+    openWikilink(message) {
+      const href = typeof message.href === "string" ? message.href : "";
+      const hash = href.indexOf("#");
+      const target = (hash >= 0 ? href.slice(0, hash) : href).trim();
+      if (!target) {
+        // [[#Heading]] and [[#^id]] point into this document.
+        openLink(`#${encodeURIComponent(href.slice(hash + 1))}`);
+        return;
+      }
+      locateDocument()
+        .then(({ documentPaths, workspaceRoot }) =>
+          requestWorker("richdown.openNote", { target, documentPaths, workspaceRoot }),
+        )
+        .catch((error) => console.warn("[Richdown] Could not open the note", error));
+    },
+    saveAttachment(message) {
+      locateDocument()
+        .then(({ documentPaths, workspaceRoot }) =>
+          requestWorker("richdown.saveAttachment", {
+            documentPaths,
+            workspaceRoot,
+            name: message.name,
+            mimeType: message.mimeType,
+            data: message.data,
+            source: message.source,
+            settings: {
+              location: pluginSettings.attachmentLocation,
+              subfolder: pluginSettings.attachmentSubfolder,
+              workspaceFolder: pluginSettings.attachmentWorkspaceFolder,
+            },
+          }),
+        )
+        .then(
+          (result) => result ?? { error: "The image could not be saved." },
+          (error) => ({ error: error instanceof Error ? error.message : String(error) }),
+        )
+        .then((result) => deliver({ type: "attachmentSaved", requestId: message.requestId, ...result }));
+    },
+    requestTagCompletions(message) {
+      locateDocument()
+        .then(({ workspaceRoot }) => requestWorker("richdown.listTags", { workspaceRoot }))
+        .then(
+          (result) => result?.tags ?? [],
+          (error) => {
+            console.warn("[Richdown] Could not list the workspace's tags", error);
+            return [];
+          },
+        )
+        .then((items) => deliver({ type: "tagCompletions", requestId: message.requestId, items }));
     },
     requestLinkCompletions(message) {
       deliver({ type: "linkCompletions", requestId: message.requestId, paths: [] });
@@ -246,6 +349,9 @@ export async function createOrcaEditorHost({
         orca.settings?.set(setting.key, value).catch((error) => {
           console.warn(`[Richdown] Could not save setting ${setting.key}`, error);
         });
+        if (setting.key === "aiReviewMarks") {
+          aiReview.schedule(0);
+        }
       }
       return;
     }
@@ -259,9 +365,12 @@ export async function createOrcaEditorHost({
       document: currentText,
       settings: normalizeRichEditorSettings(pluginSettings),
       mermaidScriptUri,
+      katexScriptUri,
       gitDiffChanges: [],
       imageMap: {},
       reveal: null,
+      // The worker saves pasted and dropped images beside the file.
+      capabilities: { saveAttachment: session.readOnly !== true, readEmbed: true },
     },
     resolveImageSource: (source) =>
       pluginSettings.remoteImages === false && /^\s*<?https?:/i.test(source)

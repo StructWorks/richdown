@@ -1,5 +1,7 @@
 import { findWikilinks, isImageTarget, wikilinkHref } from "../../../markdown/wikilinks.js";
 import { getFocusSelection } from "./pointerSelectionFocus.js";
+import { findReferenceAtOffset } from "./referenceLinks.js";
+import { findTagsOnLine } from "./obsidianSyntax.js";
 
 export function isMarkdownMarker(nodeName) {
   return [
@@ -58,6 +60,28 @@ export function findLinkAtClick(view, event) {
     };
   }
 
+  // Reference links and footnotes need the document's definitions.
+  const reference = findReferenceAtOffset(view.state, line, offset, lineFocused);
+  if (
+    reference &&
+    isClickInsideTextRange(view, line.from + reference.hitFrom, line.from + reference.hitTo, event)
+  ) {
+    return reference.footnote !== undefined
+      ? { footnote: reference.footnote, position }
+      : { href: reference.href, position };
+  }
+
+  // Tags show as written, so the whole "#tag" is the target.
+  for (const tag of findTagsOnLine(view.state, line)) {
+    if (
+      offset >= tag.from &&
+      offset <= tag.to &&
+      isClickInsideTextRange(view, line.from + tag.from, line.from + tag.to, event)
+    ) {
+      return { tag: tag.tag, position };
+    }
+  }
+
   return null;
 }
 
@@ -113,8 +137,13 @@ function collectLineLinks(text) {
   return links;
 }
 
-// Matches the preview's notion of a focused line: the caret is on it.
+// Matches the preview's notion of a focused line: the caret is on it. In
+// read-only (viewer) mode no line is focused, so a link is hit by its label
+// even on the caret's line, where the Markdown stays concealed.
 function isLineFocused(state, line) {
+  if (state.readOnly) {
+    return false;
+  }
   const { head } = getFocusSelection(state).main;
   return head >= line.from && head <= line.to;
 }

@@ -123,7 +123,7 @@ npm run publish:openvsx -- -p <open-vsx-token>
 
 Orca installs a plugin as every file of its repository, so the plugin is not this
 repository but a folder built from it: `orca/` (manifest, editor page, README) and the
-bundles of `src/orcaEditor.js`, `src/mermaidLoader.js` and `src/orcaWorker.js`, plus a copy
+bundles of `src/orcaEditor.js`, `src/mermaidLoader.js`, `src/katexLoader.js` and `src/orcaWorker.js`, plus a copy
 of the source they are built from so the bundles can be rebuilt and compared. It is
 published as [StructWorks/richdown-orca](https://github.com/StructWorks/richdown-orca).
 

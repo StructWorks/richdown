@@ -5,6 +5,9 @@
 // practical subset of Markdown rather than acting as a full parser.
 import { WidgetType } from "@codemirror/view";
 import { findInlineCodeColor } from "../../../markdown/colorCodes.js";
+import { normalizeReferenceLabel } from "../../../markdown/references.js";
+import { findTags } from "../../../markdown/obsidian.js";
+import { findInlineMath } from "../../../markdown/math.js";
 import {
   findWikilinks,
   isImageTarget,
@@ -17,7 +20,45 @@ export function createInlineMarkdownSupport({
   requestEditorMeasure,
   resolveImageSource: customResolveImageSource,
   getWikilinkStatus = () => undefined,
+  // The document's reference index (markdown/references.js) and a way to
+  // move to a footnote, for references inside tables, callouts and details.
+  getReferenceIndex = () => null,
+  revealFootnote = () => {},
+  // Draws a formula into an element (math/mathRenderer.js), or null when
+  // math is not drawn.
+  getMathRenderer = () => null,
 }) {
+  // Text between the inline constructs, with Obsidian #tags drawn as chips.
+  function appendPlainText(parent, text, from, to, tags) {
+    let position = from;
+    for (const tag of tags) {
+      if (tag.from < position || tag.to > to) {
+        continue;
+      }
+      if (tag.from > position) {
+        parent.appendChild(document.createTextNode(text.slice(position, tag.from)));
+      }
+      parent.appendChild(createTagElement(tag.tag));
+      position = tag.to;
+    }
+    if (position < to) {
+      parent.appendChild(document.createTextNode(text.slice(position, to)));
+    }
+  }
+
+  function createTagElement(tag) {
+    const chip = document.createElement("span");
+    chip.className = "cm-tag";
+    chip.dataset.tag = tag;
+    chip.textContent = `#${tag}`;
+    chip.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      postMessage({ type: "openTag", tag });
+    });
+    return chip;
+  }
+
   let imageRequestId = 0;
   const pendingImageRequests = new Map();
 
@@ -37,7 +78,30 @@ export function createInlineMarkdownSupport({
     return true;
   }
 
+  // Inline math first, so its "_" and "*" are not read as emphasis.
   function appendInlineMarkdown(parent, text, options = {}) {
+    const renderer = text.includes("$") ? getMathRenderer() : null;
+    const formulas = renderer ? findInlineMath(text) : [];
+    if (formulas.length === 0) {
+      appendInlineMarkdownText(parent, text, options);
+      return;
+    }
+    let position = 0;
+    for (const formula of formulas) {
+      appendInlineMarkdownText(parent, text.slice(position, formula.from), options);
+      const element = document.createElement("span");
+      element.className = "cm-math cm-math-inline";
+      renderer.render(element, formula.tex, {
+        source: text.slice(formula.from, formula.to),
+        onRendered: options.onImageReady,
+      });
+      parent.appendChild(element);
+      position = formula.to;
+    }
+    appendInlineMarkdownText(parent, text.slice(position), options);
+  }
+
+  function appendInlineMarkdownText(parent, text, options = {}) {
     // A small token scanner is enough here because the editor source remains the
     // canonical Markdown. Full document parsing is handled elsewhere by
     // CodeMirror/Lezer.
@@ -47,15 +111,15 @@ export function createInlineMarkdownSupport({
     // A table row cannot contain a newline, so GFM tables spell line breaks
     // as <br>; render it rather than leaving the tag as literal text.
     const pattern =
-      /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|(?<![\p{L}\p{N}\p{M}_])__(?<boldUnderscore>[^_\s](?:[^_]*?[^_\s])?)__(?![\p{L}\p{N}\p{M}_])|\*(?<italicStar>[^*\s][^*]*?)\*|(?<![\p{L}\p{N}\p{M}_])_(?<italicUnderscore>[^_\s](?:[^_]*?[^_\s])?)_(?![\p{L}\p{N}\p{M}_])|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|(?<bareUrl>https?:\/\/[^\s)]+)/gu;
+      /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|==(?<highlight>[^=\s](?:[^=]*?[^=\s])?)==|%%(?<comment>.*?)%%|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|(?<![\p{L}\p{N}\p{M}_])__(?<boldUnderscore>[^_\s](?:[^_]*?[^_\s])?)__(?![\p{L}\p{N}\p{M}_])|\*(?<italicStar>[^*\s][^*]*?)\*|(?<![\p{L}\p{N}\p{M}_])_(?<italicUnderscore>[^_\s](?:[^_]*?[^_\s])?)_(?![\p{L}\p{N}\p{M}_])|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\^\[(?<inlineFootnote>[^\]]+)\]|\[\^(?<footnoteRef>[^\]\s]+)\]|\[(?<refText>[^\]]+)\](?:\[(?<refLabel>[^\]]*)\]|(?![([:]))|(?<bareUrl>https?:\/\/[^\s)]+)/gu;
+    const references = getReferenceIndex();
+    const tags = text.includes("#") ? findTags(text) : [];
     let lastIndex = 0;
   
     for (const match of text.matchAll(pattern)) {
       const groups = match.groups || {};
       if (match.index > lastIndex) {
-        parent.appendChild(
-          document.createTextNode(text.slice(lastIndex, match.index)),
-        );
+        appendPlainText(parent, text, lastIndex, match.index, tags);
       }
   
       const wikilink = groups.wikilink ? findWikilinks(groups.wikilink)[0] : null;
@@ -109,6 +173,26 @@ export function createInlineMarkdownSupport({
         const strike = document.createElement("s");
         strike.textContent = groups.strike;
         parent.appendChild(strike);
+      } else if (groups.highlight !== undefined) {
+        const mark = document.createElement("mark");
+        mark.className = "cm-highlight";
+        mark.textContent = groups.highlight;
+        parent.appendChild(mark);
+      } else if (groups.comment !== undefined) {
+        const comment = document.createElement("span");
+        comment.className = "cm-obsidian-comment";
+        comment.textContent = match[0];
+        parent.appendChild(comment);
+      } else if (groups.inlineFootnote !== undefined || groups.footnoteRef !== undefined) {
+        parent.appendChild(createFootnoteElement(groups, references) ?? document.createTextNode(match[0]));
+      } else if (groups.refText !== undefined) {
+        const label = groups.refLabel?.trim() ? groups.refLabel : groups.refText;
+        const target = references?.links?.get(normalizeReferenceLabel(label));
+        if (target) {
+          parent.appendChild(createLinkElement(groups.refText, target.url, target.title));
+        } else {
+          parent.appendChild(document.createTextNode(match[0]));
+        }
       } else if (groups.linkText !== undefined || groups.bareUrl !== undefined) {
         const href =
           groups.bareUrl || groups.linkHrefAngle || groups.linkHref || "";
@@ -128,10 +212,55 @@ export function createInlineMarkdownSupport({
     }
   
     if (lastIndex < text.length) {
-      parent.appendChild(document.createTextNode(text.slice(lastIndex)));
+      appendPlainText(parent, text, lastIndex, text.length, tags);
     }
   }
   
+  function createLinkElement(text, href, title) {
+    const link = document.createElement("a");
+    link.href = "#";
+    link.textContent = text;
+    link.title = title || href;
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      postMessage({ type: "openLink", href });
+    });
+    return link;
+  }
+
+  // A footnote reference as a superscript number; null when it has no
+  // definition, so it stays as written.
+  function createFootnoteElement(groups, references) {
+    let number;
+    let text;
+    let key = null;
+    if (groups.inlineFootnote !== undefined) {
+      text = groups.inlineFootnote;
+      number = references?.inlineFootnotes?.find((note) => note.text === text)?.number;
+    } else {
+      key = normalizeReferenceLabel(groups.footnoteRef);
+      const footnote = references?.footnotes?.get(key);
+      if (!footnote) {
+        return null;
+      }
+      text = footnote.text;
+      number = references.numbers.get(key);
+    }
+    const sup = document.createElement("sup");
+    sup.className = "cm-footnote-ref";
+    sup.textContent = String(number ?? groups.footnoteRef ?? "*");
+    sup.title = text;
+    if (key) {
+      sup.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        revealFootnote(key);
+      });
+    }
+    return sup;
+  }
+
   function createWikilinkElement(wikilink) {
     const link = document.createElement("a");
     link.href = "#";

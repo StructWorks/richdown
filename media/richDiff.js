@@ -1567,9 +1567,178 @@
     }
   });
 
+  // src/host/obsidianTags.js
+  var require_obsidianTags = __commonJS({
+    "src/host/obsidianTags.js"(exports, module) {
+      var TAG = /(^|\s)#([\p{L}\p{N}\p{M}_\-/]+)/gu;
+      var FENCE3 = /^ {0,3}(`{3,}|~{3,})/;
+      function isTagName(name) {
+        return /[^\p{N}/]/u.test(name) && !/^\/|\/\/|^-+$/u.test(name);
+      }
+      function findTags2(text) {
+        const source3 = String(text ?? "");
+        const masked = source3.replace(/(`+)[^`]*?\1/g, (match) => " ".repeat(match.length));
+        const tags = [];
+        for (const match of masked.matchAll(TAG)) {
+          const name = match[2].replace(/\/+$/, "");
+          if (!isTagName(name)) {
+            continue;
+          }
+          const from = match.index + match[1].length;
+          tags.push({ from, to: from + 1 + name.length, tag: name });
+        }
+        return tags;
+      }
+      function documentTags(markdown2) {
+        const lines = String(markdown2 ?? "").split(/\r?\n/);
+        const tags = /* @__PURE__ */ new Set();
+        let index = 0;
+        if (lines[0] === "---") {
+          const end = lines.indexOf("---", 1);
+          if (end > 0) {
+            for (const tag of frontmatterTags(lines.slice(1, end))) {
+              tags.add(tag);
+            }
+            index = end + 1;
+          }
+        }
+        let fence = null;
+        for (; index < lines.length; index += 1) {
+          const text = lines[index];
+          const match = FENCE3.exec(text);
+          if (fence) {
+            if (match && match[1][0] === fence[0] && match[1].length >= fence.length) {
+              fence = null;
+            }
+            continue;
+          }
+          if (match) {
+            fence = match[1];
+            continue;
+          }
+          for (const found of findTags2(text)) {
+            tags.add(found.tag);
+          }
+        }
+        return [...tags];
+      }
+      function frontmatterTags(lines) {
+        const tags = [];
+        for (let index = 0; index < lines.length; index += 1) {
+          const key = /^(tags?|aliases?)\s*:\s*(.*)$/i.exec(lines[index]);
+          if (!key || !/^tags?$/i.test(key[1])) {
+            continue;
+          }
+          const inline = key[2].trim().replace(/^\[|\]$/g, "");
+          if (inline) {
+            tags.push(...inline.split(/[,\s]+/));
+            continue;
+          }
+          for (let next = index + 1; next < lines.length; next += 1) {
+            const item = /^\s*-\s+(.+)$/.exec(lines[next]);
+            if (!item) {
+              break;
+            }
+            tags.push(item[1]);
+          }
+        }
+        return tags.map((tag) => tag.trim().replace(/^["']|["']$/g, "").replace(/^#/, "")).filter((tag) => tag && isTagName(tag));
+      }
+      module.exports = {
+        documentTags,
+        findTags: findTags2
+      };
+    }
+  });
+
   // node_modules/highlight.js/es/core.js
   var import_core = __toESM(require_core(), 1);
   var core_default = import_core.default;
+
+  // src/rich-editor/presentation/math/mathRenderer.js
+  var CACHE_LIMIT = 400;
+  function createMathRenderer({ katexScriptUri }) {
+    let loading = null;
+    const cache = /* @__PURE__ */ new Map();
+    function load() {
+      if (window.__richdownKatex) {
+        return Promise.resolve(window.__richdownKatex);
+      }
+      if (!katexScriptUri) {
+        return Promise.reject(new Error("KaTeX is not available here."));
+      }
+      loading ??= new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = katexScriptUri;
+        script.onload = () => {
+          if (window.__richdownKatex) {
+            resolve(window.__richdownKatex);
+          } else {
+            reject(new Error("The KaTeX loader did not expose KaTeX."));
+          }
+        };
+        script.onerror = () => {
+          loading = null;
+          reject(new Error("KaTeX could not be loaded."));
+        };
+        document.head.appendChild(script);
+      });
+      return loading;
+    }
+    function toHtml(katex, tex, displayMode) {
+      const key = `${displayMode ? "D" : "I"}${tex}`;
+      if (cache.has(key)) {
+        return cache.get(key);
+      }
+      let result;
+      try {
+        result = katex.renderToString(tex, {
+          displayMode,
+          throwOnError: true,
+          // Documents come from anywhere: no \href, \url or \htmlClass.
+          trust: false,
+          strict: "ignore",
+          output: "htmlAndMathml"
+        });
+      } catch (error) {
+        result = error instanceof Error ? error : new Error(String(error));
+      }
+      if (cache.size >= CACHE_LIMIT) {
+        cache.delete(cache.keys().next().value);
+      }
+      cache.set(key, result);
+      return result;
+    }
+    function render(element, tex, { displayMode = false, source: source3 = tex, onRendered } = {}) {
+      const draw = (katex) => {
+        const html = toHtml(katex, tex, displayMode);
+        element.classList.remove("cm-math-pending");
+        if (html instanceof Error) {
+          element.classList.add("cm-math-error");
+          element.textContent = source3;
+          element.title = html.message;
+        } else {
+          element.classList.remove("cm-math-error");
+          element.removeAttribute("title");
+          element.innerHTML = html;
+        }
+        onRendered?.();
+      };
+      if (window.__richdownKatex) {
+        draw(window.__richdownKatex);
+        return;
+      }
+      element.classList.add("cm-math-pending");
+      element.textContent = source3;
+      load().then(draw, (error) => {
+        element.classList.remove("cm-math-pending");
+        element.classList.add("cm-math-error");
+        element.title = error.message;
+        onRendered?.();
+      });
+    }
+    return { load, render };
+  }
 
   // node_modules/highlight.js/es/languages/bash.js
   function bash(hljs) {
@@ -21602,6 +21771,355 @@
     return link.heading ? `${link.target}#${link.heading}` : link.target;
   }
 
+  // src/markdown/references.js
+  var FENCE = /^ {0,3}(`{3,}|~{3,})/;
+  var LINK_DEFINITION = /^ {0,3}\[((?:[^\]\\]|\\.)+)\]:[ \t]*(?:<([^>\n]*)>|(\S+))(?:[ \t]+("[^"]*"|'[^']*'|\([^)]*\)))?[ \t]*$/;
+  var FOOTNOTE_DEFINITION = /^( {0,3})\[\^([^\]\s]+)\]:[ \t]?(.*)$/;
+  function normalizeReferenceLabel(label) {
+    return String(label ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  }
+  function findCodeLineIndexes(lines) {
+    const code = /* @__PURE__ */ new Set();
+    let fence = null;
+    lines.forEach((text, index) => {
+      const match = FENCE.exec(text);
+      if (fence) {
+        code.add(index);
+        if (match && match[1][0] === fence[0] && match[1].length >= fence.length && !text.slice(match[0].length).trim()) {
+          fence = null;
+        }
+      } else if (match) {
+        fence = match[1];
+        code.add(index);
+      }
+    });
+    return code;
+  }
+  function collectReferences(lines) {
+    const code = findCodeLineIndexes(lines);
+    const links = /* @__PURE__ */ new Map();
+    const footnotes = /* @__PURE__ */ new Map();
+    for (let index = 0; index < lines.length; index += 1) {
+      if (code.has(index)) {
+        continue;
+      }
+      const text = lines[index];
+      const footnote = FOOTNOTE_DEFINITION.exec(text);
+      if (footnote) {
+        const label = normalizeReferenceLabel(footnote[2]);
+        if (!footnotes.has(label)) {
+          const body = [footnote[3]];
+          for (let next2 = index + 1; next2 < lines.length && /^(?: {4}|\t)\S/.test(lines[next2]); next2 += 1) {
+            body.push(lines[next2].trim());
+          }
+          footnotes.set(label, {
+            label: footnote[2],
+            text: body.join(" ").trim(),
+            line: index,
+            markerTo: footnote[1].length + footnote[2].length + 4
+          });
+        }
+        continue;
+      }
+      const definition = LINK_DEFINITION.exec(text);
+      if (definition && !definition[1].startsWith("^")) {
+        const label = normalizeReferenceLabel(definition[1]);
+        if (label && !links.has(label)) {
+          links.set(label, {
+            label: definition[1],
+            url: definition[2] ?? definition[3],
+            title: definition[4] ? definition[4].slice(1, -1) : "",
+            line: index
+          });
+        }
+      }
+    }
+    const references = { links, footnotes };
+    const numbers = /* @__PURE__ */ new Map();
+    const firstReference = /* @__PURE__ */ new Map();
+    const inlineNumbers = /* @__PURE__ */ new Map();
+    const inlineFootnotes = [];
+    let next = 1;
+    for (let index = 0; index < lines.length; index += 1) {
+      if (code.has(index)) {
+        continue;
+      }
+      for (const span of findReferenceSpans(lines[index], references)) {
+        if (span.kind === "footnote" && span.defined && !numbers.has(span.key)) {
+          numbers.set(span.key, next);
+          firstReference.set(span.key, { line: index, from: span.from });
+          next += 1;
+        } else if (span.kind === "inlineFootnote") {
+          inlineNumbers.set(`${index}:${span.from}`, next);
+          inlineFootnotes.push({ number: next, text: span.text, line: index, from: span.from });
+          next += 1;
+        }
+      }
+    }
+    return { links, footnotes, numbers, firstReference, inlineNumbers, inlineFootnotes, code };
+  }
+  function findReferenceSpans(text, references) {
+    const spans = [];
+    const source3 = String(text ?? "");
+    const masked = maskSkippedSpans(source3);
+    const definition = FOOTNOTE_DEFINITION.exec(source3);
+    let start = 0;
+    if (definition) {
+      const key = normalizeReferenceLabel(definition[2]);
+      const from = definition[1].length;
+      const to = from + definition[2].length + 4;
+      spans.push({ kind: "footnoteDefinition", from, to, label: definition[2], key });
+      start = to;
+    } else if (LINK_DEFINITION.test(source3)) {
+      return spans;
+    }
+    const pattern = /\^\[((?:[^\][]|\[[^\]]*\])+)\]|\[\^([^\]\s]+)\]|(!?)\[((?:[^\]\\]|\\.)+)\](?:\[((?:[^\]\\]|\\.)*)\])?/g;
+    pattern.lastIndex = start;
+    for (let match = pattern.exec(masked); match; match = pattern.exec(masked)) {
+      const from = match.index;
+      const to = from + match[0].length;
+      if (match[1] !== void 0) {
+        spans.push({
+          kind: "inlineFootnote",
+          from,
+          to,
+          text: source3.slice(from + 2, to - 1),
+          textFrom: from + 2,
+          textTo: to - 1
+        });
+        continue;
+      }
+      if (match[2] !== void 0) {
+        const key2 = normalizeReferenceLabel(match[2]);
+        spans.push({
+          kind: "footnote",
+          from,
+          to,
+          label: match[2],
+          key: key2,
+          defined: references?.footnotes?.has(key2) === true
+        });
+        continue;
+      }
+      if (match[3]) {
+        continue;
+      }
+      const after = masked[to] ?? "";
+      const linkText = match[4];
+      const explicit = match[5];
+      let form;
+      let labelText;
+      if (explicit === void 0) {
+        if (after === "(" || after === ":" || after === "[") {
+          continue;
+        }
+        form = "shortcut";
+        labelText = linkText;
+      } else if (explicit.trim() === "") {
+        form = "collapsed";
+        labelText = linkText;
+      } else {
+        form = "full";
+        labelText = explicit;
+      }
+      if (linkText.startsWith("!") && form === "shortcut") {
+        continue;
+      }
+      const key = normalizeReferenceLabel(labelText);
+      const target = references?.links?.get(key);
+      if (!target) {
+        if (form === "full") {
+          pattern.lastIndex = from + linkText.length + 2;
+        }
+        continue;
+      }
+      spans.push({
+        kind: "link",
+        from,
+        to,
+        textFrom: from + 1,
+        textTo: from + 1 + linkText.length,
+        key,
+        href: target.url,
+        title: target.title,
+        form
+      });
+    }
+    return spans;
+  }
+  function maskSkippedSpans(text) {
+    const blank = (match) => " ".repeat(match.length);
+    return text.replace(/(`+)[^`]*?\1/g, blank).replace(/!?\[\[[^[\]\n]+?\]\]/g, blank).replace(/\\[[\]]/g, "  ");
+  }
+
+  // src/markdown/obsidian.js
+  var import_obsidianTags = __toESM(require_obsidianTags());
+  function maskInlineCode(text) {
+    return String(text ?? "").replace(/(`+)[^`]*?\1/g, (match) => " ".repeat(match.length));
+  }
+  function findComments(lines) {
+    const comments = [];
+    const code = findCodeLineIndexes(lines);
+    let open = null;
+    for (let index = 0; index < lines.length; index += 1) {
+      if (code.has(index)) {
+        continue;
+      }
+      const text = maskInlineCode(lines[index]);
+      let column = text.indexOf("%%");
+      while (column >= 0) {
+        if (open) {
+          comments.push({ ...open, toLine: index, toColumn: column + 2 });
+          open = null;
+        } else {
+          open = { fromLine: index, fromColumn: column };
+        }
+        column = text.indexOf("%%", column + 2);
+      }
+    }
+    return comments;
+  }
+
+  // src/markdown/math.js
+  var FENCE2 = /^( {0,3})(`{3,}|~{3,})\s*([^\s`]*)/;
+  function findInlineMath(text) {
+    const source3 = String(text ?? "");
+    if (!source3.includes("$")) {
+      return [];
+    }
+    const found = [];
+    const masked = maskCode(source3);
+    let index = 0;
+    while (index < masked.length) {
+      const start = masked.indexOf("$", index);
+      if (start < 0) {
+        break;
+      }
+      if (isEscaped(masked, start) || masked[start + 1] === "$") {
+        index = start + (masked[start + 1] === "$" ? 2 : 1);
+        continue;
+      }
+      if (source3[start + 1] === "`") {
+        const close = source3.indexOf("`$", start + 2);
+        if (close > start + 1) {
+          found.push({
+            from: start,
+            to: close + 2,
+            tex: source3.slice(start + 2, close),
+            texFrom: start + 2,
+            texTo: close
+          });
+          index = close + 2;
+          continue;
+        }
+      }
+      if (!masked[start + 1] || /\s/.test(masked[start + 1])) {
+        index = start + 1;
+        continue;
+      }
+      const end = findClosingDollar(masked, start + 1);
+      if (end < 0) {
+        index = start + 1;
+        continue;
+      }
+      found.push({
+        from: start,
+        to: end + 1,
+        tex: source3.slice(start + 1, end),
+        texFrom: start + 1,
+        texTo: end
+      });
+      index = end + 1;
+    }
+    return found;
+  }
+  function findClosingDollar(text, from) {
+    for (let index = from; index < text.length; index += 1) {
+      if (text[index] !== "$" || isEscaped(text, index)) {
+        continue;
+      }
+      if (text[index + 1] === "$") {
+        return -1;
+      }
+      if (/\s/.test(text[index - 1])) {
+        return -1;
+      }
+      if (/[\p{N}\p{L}]/u.test(text[index + 1] ?? "")) {
+        return -1;
+      }
+      return index;
+    }
+    return -1;
+  }
+  function isEscaped(text, index) {
+    let backslashes = 0;
+    for (let position = index - 1; position >= 0 && text[position] === "\\"; position -= 1) {
+      backslashes += 1;
+    }
+    return backslashes % 2 === 1;
+  }
+  function maskCode(text) {
+    return text.replace(
+      /(`+)[^`]*?\1/g,
+      (match, _ticks, offset) => (
+        // $`...`$ is math, not code.
+        text[offset - 1] === "$" ? match : " ".repeat(match.length)
+      )
+    );
+  }
+  function findMathBlocks(lines) {
+    const blocks = [];
+    let fence = null;
+    for (let index = 0; index < lines.length; index += 1) {
+      const text = lines[index];
+      const fenceMatch = FENCE2.exec(text);
+      if (fence) {
+        if (fenceMatch && fenceMatch[2][0] === fence.marker[0] && fenceMatch[2].length >= fence.marker.length && !text.slice(fenceMatch[0].length).trim() && !fenceMatch[3]) {
+          if (fence.math) {
+            blocks.push({
+              fromLine: fence.line,
+              toLine: index,
+              tex: lines.slice(fence.line + 1, index).join("\n"),
+              kind: "fence"
+            });
+          }
+          fence = null;
+        }
+        continue;
+      }
+      if (fenceMatch) {
+        fence = { marker: fenceMatch[2], line: index, math: fenceMatch[3].toLowerCase() === "math" };
+        continue;
+      }
+      const single = /^ {0,3}\$\$(.+?)\$\$\s*$/.exec(text);
+      if (single && single[1].trim()) {
+        blocks.push({ fromLine: index, toLine: index, tex: single[1].trim(), kind: "dollars" });
+        continue;
+      }
+      const open = /^ {0,3}\$\$(.*)$/.exec(text);
+      if (!open || open[1].includes("$$")) {
+        continue;
+      }
+      for (let end = index + 1; end < lines.length; end += 1) {
+        const close = /^(.*?)\$\$\s*$/.exec(lines[end]);
+        if (close) {
+          blocks.push({
+            fromLine: index,
+            toLine: end,
+            tex: [open[1], ...lines.slice(index + 1, end), close[1]].join("\n").trim(),
+            kind: "dollars"
+          });
+          index = end;
+          break;
+        }
+        if (!lines[end].trim()) {
+          break;
+        }
+      }
+    }
+    return blocks;
+  }
+
   // src/rich-diff/presentation/markdownRenderer.js
   var LANGUAGE_ALIASES = /* @__PURE__ */ new Map([
     ["bf", "brainfuck"],
@@ -21679,7 +22197,28 @@
       collectCodeBlockMeta(lines, meta);
       collectTableMeta(lines, meta);
       collectCalloutMeta(lines, meta);
+      collectCommentMeta(lines, meta);
+      collectMathMeta(lines, meta);
+      meta.references = collectReferences(lines);
       return meta;
+    }
+    function collectMathMeta(lines, meta) {
+      for (const block of findMathBlocks(lines)) {
+        meta.set(block.fromLine + 1, { kind: "math", role: "open", tex: block.tex });
+        for (let index = block.fromLine + 1; index <= block.toLine; index += 1) {
+          meta.set(index + 1, { kind: "math", role: "source" });
+        }
+      }
+    }
+    function collectCommentMeta(lines, meta) {
+      for (const comment of findComments(lines)) {
+        if (comment.fromLine === comment.toLine) {
+          continue;
+        }
+        for (let index = comment.fromLine; index <= comment.toLine; index += 1) {
+          meta.set(index + 1, { kind: "comment" });
+        }
+      }
     }
     function collectCalloutMeta(lines, meta, indexes = lines.map((_, index) => index), levels = []) {
       for (const callout of findCallouts(lines)) {
@@ -21781,54 +22320,65 @@
       if (lower === "tsx") return "typescript";
       return LANGUAGE_ALIASES.get(lower) || lower;
     }
-    function renderMarkdownLine2(text, meta) {
+    function renderMarkdownLine2(text, meta, references = null) {
       if (!text.trim()) {
         return '<span class="rdiff-blank-line" aria-hidden="true">&nbsp;</span>';
       }
       if (meta?.kind === "codeFence") {
         return renderCodeFence(text, meta);
       }
+      if (meta?.kind === "math") {
+        return meta.role === "open" ? `<div class="rdiff-math-block">${mathElement(meta.tex, text, true)}</div>` : `<span class="rdiff-math-source">${escapeHtml(text)}</span>`;
+      }
+      if (meta?.kind === "comment") {
+        return `<span class="rdiff-comment">${escapeHtml(text)}</span>`;
+      }
       if (meta?.kind === "code") {
         return renderCodeLine(text, meta.language);
       }
       if (meta?.kind === "table") {
-        return renderTableLine(text, meta.role);
+        return renderTableLine(text, meta.role, references);
       }
       if (meta?.kind === "callout") {
-        return renderCalloutLine(text, meta);
+        return renderCalloutLine(text, meta, references);
+      }
+      const footnote = text.match(/^ {0,3}\[\^([^\]\s]+)\]:[ \t]?(.*)$/);
+      if (footnote) {
+        const number = references?.numbers?.get(normalizeReferenceLabel(footnote[1]));
+        return `<div class="rdiff-footnote-definition"><span class="rdiff-footnote-label">${escapeHtml(String(number ?? footnote[1]))}.</span> ${renderInlineMarkdown(footnote[2], references)}</div>`;
       }
       if (isThematicBreakLine(text)) {
         return '<hr class="rdiff-hr">';
       }
       const heading = text.match(/^\s{0,3}(#{1,6})\s+(.*)$/);
       if (heading) {
-        return `<div class="rdiff-heading rdiff-heading-${heading[1].length}">${renderInlineMarkdown(heading[2].trim())}</div>`;
+        return `<div class="rdiff-heading rdiff-heading-${heading[1].length}">${renderInlineMarkdown(heading[2].trim(), references)}</div>`;
       }
       const quote = text.match(/^\s{0,3}>\s?(.*)$/);
       if (quote) {
-        return `<blockquote class="rdiff-quote">${renderInlineMarkdown(quote[1])}</blockquote>`;
+        return `<blockquote class="rdiff-quote">${renderInlineMarkdown(quote[1], references)}</blockquote>`;
       }
       const task = text.match(/^(\s*)[-+*]\s+\[([ xX])\]\s+(.*)$/);
       if (task) {
         const depth = Math.min(Math.floor(countIndentColumns(task[1]) / 2), 4);
         const checked = task[2].toLowerCase() === "x";
-        return `<div class="rdiff-list rdiff-list-depth-${depth}"><span class="rdiff-task ${checked ? "is-checked" : ""}"></span><span>${renderInlineMarkdown(task[3])}</span></div>`;
+        return `<div class="rdiff-list rdiff-list-depth-${depth}"><span class="rdiff-task ${checked ? "is-checked" : ""}"></span><span>${renderInlineMarkdown(task[3], references)}</span></div>`;
       }
       const listMarker = parseListMarker(text);
       if (listMarker) {
         const content = text.slice(listMarker.markerTo);
         const markerClass = listMarker.ordered ? "is-ordered" : "is-unordered";
-        return `<div class="rdiff-list rdiff-list-depth-${Math.min(listMarker.level, 4)}"><span class="rdiff-list-marker ${markerClass}">${escapeHtml(listMarker.marker)}</span><span>${renderInlineMarkdown(content)}</span></div>`;
+        return `<div class="rdiff-list rdiff-list-depth-${Math.min(listMarker.level, 4)}"><span class="rdiff-list-marker ${markerClass}">${escapeHtml(listMarker.marker)}</span><span>${renderInlineMarkdown(content, references)}</span></div>`;
       }
-      return renderInlineMarkdown(text);
+      return renderInlineMarkdown(text, references);
     }
-    function renderCalloutLine(text, meta) {
+    function renderCalloutLine(text, meta, references) {
       let content = text;
       for (let depth = 0; depth < meta.levels.length; depth += 1) {
         content = content.replace(/^ {0,3}> ?/, "");
       }
       const marker = meta.marker;
-      let html = meta.role === "title" ? `<span class="rdiff-callout-title">${calloutIconSvg(marker.icon, "rdiff-callout-icon")}<span>${renderInlineMarkdown(marker.title)}</span>${marker.foldable ? '<span class="rdiff-callout-fold" aria-hidden="true">\u203A</span>' : ""}</span>` : content.trim() ? renderMarkdownLine2(content) : '<span class="rdiff-blank-line" aria-hidden="true">&nbsp;</span>';
+      let html = meta.role === "title" ? `<span class="rdiff-callout-title">${calloutIconSvg(marker.icon, "rdiff-callout-icon")}<span>${renderInlineMarkdown(marker.title, references)}</span>${marker.foldable ? '<span class="rdiff-callout-fold" aria-hidden="true">\u203A</span>' : ""}</span>` : content.trim() ? renderMarkdownLine2(content, null, references) : '<span class="rdiff-blank-line" aria-hidden="true">&nbsp;</span>';
       for (let depth = meta.levels.length - 1; depth >= 0; depth -= 1) {
         const level = meta.levels[depth];
         const style = level.github ? "rdiff-callout-github" : "rdiff-callout-obsidian";
@@ -21862,7 +22412,7 @@
       }
       return escapeHtml(text);
     }
-    function renderTableLine(text, role) {
+    function renderTableLine(text, role, references) {
       if (role === "delimiter") {
         return '<div class="rdiff-table-rule"></div>';
       }
@@ -21871,18 +22421,49 @@
       return `
       <table class="rdiff-table rdiff-table-${role}">
         <tbody>
-          <tr>${cells.map((cell) => `<${tag}>${renderInlineMarkdown(cell.trim())}</${tag}>`).join("")}</tr>
+          <tr>${cells.map((cell) => `<${tag}>${renderInlineMarkdown(cell.trim(), references)}</${tag}>`).join("")}</tr>
         </tbody>
       </table>
     `;
     }
-    function renderInlineMarkdown(text) {
-      const pattern = /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|__(?<boldUnderscore>[^_]+)__|\*(?<italicStar>[^*\s][^*]*?)\*|_(?<italicUnderscore>[^_\s][^_]*?)_|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|(?<bareUrl>https?:\/\/[^\s<>"')\]]+)/g;
+    function renderPlainText(text, from, to, tags) {
+      let html = "";
+      let position = from;
+      for (const tag of tags) {
+        if (tag.from < position || tag.to > to) {
+          continue;
+        }
+        html += escapeHtml(text.slice(position, tag.from));
+        html += `<span class="rdiff-tag">${escapeHtml(text.slice(tag.from, tag.to))}</span>`;
+        position = tag.to;
+      }
+      return html + escapeHtml(text.slice(position, to));
+    }
+    function mathElement(tex, source3, displayMode) {
+      return `<span class="rdiff-math" data-tex="${escapeAttribute(tex)}"${displayMode ? ' data-display="true"' : ""}>${escapeHtml(source3)}</span>`;
+    }
+    function renderInlineMarkdown(text, references = null) {
+      const formulas = text.includes("$") ? findInlineMath(text) : [];
+      if (formulas.length === 0) {
+        return renderInlineMarkdownText(text, references);
+      }
+      let html = "";
+      let position = 0;
+      for (const formula of formulas) {
+        html += renderInlineMarkdownText(text.slice(position, formula.from), references);
+        html += mathElement(formula.tex, text.slice(formula.from, formula.to), false);
+        position = formula.to;
+      }
+      return html + renderInlineMarkdownText(text.slice(position), references);
+    }
+    function renderInlineMarkdownText(text, references = null) {
+      const tags = text.includes("#") ? (0, import_obsidianTags.findTags)(text) : [];
+      const pattern = /(?<wikilink>!?\[\[[^[\]\n]+?\]\])|==(?<highlight>[^=\s](?:[^=]*?[^=\s])?)==|%%(?<comment>.*?)%%|!\[(?<imageAlt>[^\]]*)\]\(\s*(?:<(?<imageSrcAngle>[^>]+)>|(?<imageSrc>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|`(?<code>[^`]+)`|(?<lineBreak><[Bb][Rr]\s*\/?>)|\*\*(?<boldStar>[^*]+)\*\*|__(?<boldUnderscore>[^_]+)__|\*(?<italicStar>[^*\s][^*]*?)\*|_(?<italicUnderscore>[^_\s][^_]*?)_|~~(?<strike>[^~]+)~~|\[(?<linkText>[^\]]+)\]\(\s*(?:<(?<linkHrefAngle>[^>]+)>|(?<linkHref>[^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)|\^\[(?<inlineFootnote>[^\]]+)\]|\[\^(?<footnoteRef>[^\]\s]+)\]|\[(?<refText>[^\]]+)\](?:\[(?<refLabel>[^\]]*)\]|(?![([:]))|(?<bareUrl>https?:\/\/[^\s<>"')\]]+)/g;
       let html = "";
       let lastIndex = 0;
       for (const match of text.matchAll(pattern)) {
         const groups = match.groups || {};
-        html += escapeHtml(text.slice(lastIndex, match.index));
+        html += renderPlainText(text, lastIndex, match.index, tags);
         const wikilink = groups.wikilink ? findWikilinks(groups.wikilink)[0] : null;
         if (wikilink && wikilink.embed && isImageTarget(wikilink.target)) {
           const width = wikilink.width ? ` data-image-width="${wikilink.width}"` : "";
@@ -21904,6 +22485,21 @@
           html += `<em>${escapeHtml(groups.italicStar ?? groups.italicUnderscore)}</em>`;
         } else if (groups.strike !== void 0) {
           html += `<del>${escapeHtml(groups.strike)}</del>`;
+        } else if (groups.highlight !== void 0) {
+          html += `<mark class="rdiff-highlight">${escapeHtml(groups.highlight)}</mark>`;
+        } else if (groups.comment !== void 0) {
+          html += `<span class="rdiff-comment">${escapeHtml(match[0])}</span>`;
+        } else if (groups.inlineFootnote !== void 0) {
+          const number = references?.inlineFootnotes?.find((note) => note.text === groups.inlineFootnote)?.number;
+          html += `<sup class="rdiff-footnote" title="${escapeAttribute(groups.inlineFootnote)}">${escapeHtml(String(number ?? "*"))}</sup>`;
+        } else if (groups.footnoteRef !== void 0) {
+          const key = normalizeReferenceLabel(groups.footnoteRef);
+          const footnote = references?.footnotes?.get(key);
+          html += footnote ? `<sup class="rdiff-footnote" title="${escapeAttribute(footnote.text)}">${escapeHtml(String(references.numbers.get(key) ?? groups.footnoteRef))}</sup>` : escapeHtml(match[0]);
+        } else if (groups.refText !== void 0) {
+          const label = groups.refLabel?.trim() ? groups.refLabel : groups.refText;
+          const target = references?.links?.get(normalizeReferenceLabel(label));
+          html += target ? `<a href="#" data-href="${escapeAttribute(target.url)}" title="${escapeAttribute(target.title || target.url)}">${escapeHtml(groups.refText)}</a>` : escapeHtml(match[0]);
         } else if (groups.linkText !== void 0 || groups.bareUrl !== void 0) {
           const href = groups.bareUrl || groups.linkHrefAngle || groups.linkHref || "";
           const label = groups.bareUrl || groups.linkText || href;
@@ -21911,7 +22507,7 @@
         }
         lastIndex = match.index + match[0].length;
       }
-      html += escapeHtml(text.slice(lastIndex));
+      html += renderPlainText(text, lastIndex, text.length, tags);
       return html;
     }
     function isThematicBreakLine(text) {
@@ -22151,6 +22747,50 @@
     ${calloutColors.map((color) => `.rdiff-callout-${color} { --callout-color: var(--rip-callout-${color}); }`).join("\n    ")}
     .rdiff-wikilink {
       color: var(--rip-link);
+    }
+    .rdiff-math-block {
+      padding: 2px 0;
+      overflow-x: auto;
+    }
+    .rdiff-math-source {
+      color: var(--rip-muted);
+      font-family: var(--vscode-editor-font-family, monospace);
+      font-size: 0.9em;
+    }
+    .rdiff-math.cm-math-error {
+      text-decoration: underline wavy var(--rip-danger, #f14c4c);
+    }
+    .rdiff-highlight {
+      border-radius: 3px;
+      padding: 0 0.1em;
+      color: inherit;
+      background: color-mix(in srgb, #f5d90a 42%, transparent);
+    }
+    .rdiff-comment {
+      color: var(--rip-muted);
+      opacity: 0.7;
+    }
+    .rdiff-tag {
+      border-radius: 999px;
+      padding: 0 0.45em;
+      color: var(--rip-link);
+      background: color-mix(in srgb, var(--rip-link) 13%, transparent);
+      font-size: 0.92em;
+    }
+    .rdiff-footnote {
+      padding: 0 0.12em;
+      color: var(--rip-link);
+      font-size: 0.72em;
+      line-height: 1;
+      cursor: help;
+    }
+    .rdiff-footnote-definition {
+      color: var(--rip-muted);
+      font-size: 0.92em;
+    }
+    .rdiff-footnote-label {
+      color: var(--rip-link);
+      font-weight: 650;
     }
     .rdiff-callout {
       border-left: 0.25em solid var(--callout-color);
@@ -22884,6 +23524,10 @@
   var initialSettings = JSON.parse(
     document.querySelector("#initial-settings").textContent
   );
+  var mathRenderer = createMathRenderer({
+    katexScriptUri: readJsonScript("katex-script-uri", "")
+  });
+  var mathPreview = initialSettings?.mathPreview !== false;
   var commitView = normalizeCommitView(initialDiff.commitView);
   var selectedFileId = commitView ? getInitialFileId(initialDiff) : null;
   var diffData = commitView ? initialDiff.file ? normalizeDiffData(initialDiff.file) : null : normalizeDiffData(initialDiff);
@@ -22920,6 +23564,9 @@
       return;
     }
     if (event.data.type === "settings") {
+      if (typeof event.data.settings?.mathPreview === "boolean") {
+        mathPreview = event.data.settings.mathPreview;
+      }
       settings = normalizeSettings({
         ...settings,
         ...event.data.settings
@@ -23058,6 +23705,7 @@
     if (!commitView) {
       root.innerHTML = renderDiffShell();
       resolveImages();
+      renderMath();
       return;
     }
     updateFileSelection(root, selectedFileId);
@@ -23074,6 +23722,25 @@
     } else {
       main.innerHTML = renderDiffShell();
       resolveImages();
+      renderMath();
+    }
+  }
+  function renderMath() {
+    if (!mathPreview) {
+      return;
+    }
+    root.querySelectorAll("[data-tex]").forEach((element) => {
+      mathRenderer.render(element, element.dataset.tex, {
+        displayMode: element.dataset.display === "true",
+        source: element.textContent
+      });
+    });
+  }
+  function readJsonScript(id, fallback) {
+    try {
+      return JSON.parse(document.querySelector(`#${id}`)?.textContent ?? "null") ?? fallback;
+    } catch (error) {
+      return fallback;
     }
   }
   function renderDiffShell() {
@@ -23127,7 +23794,7 @@
           <section class="rdiff-side rdiff-single is-${kind}-file">
             <div class="rdiff-line-number">${line.number}</div>
             <div class="rdiff-marker">${marker}</div>
-            <div class="rdiff-content">${renderMarkdownLine(line.text, meta.get(line.number))}</div>
+            <div class="rdiff-content">${renderMarkdownLine(line.text, meta.get(line.number), meta.references)}</div>
           </section>
         </div>
       `;
@@ -23160,7 +23827,7 @@
     const lineNumber = line ? String(line.number) : "";
     const marker = getSideMarker(side, rowType);
     const meta = line ? metaByLine.get(line.number) : null;
-    const content = line ? renderMarkdownLine(line.text, meta) : "";
+    const content = line ? renderMarkdownLine(line.text, meta, metaByLine.references) : "";
     return `
     <section class="rdiff-side rdiff-${side} is-${sideType}">
       <div class="rdiff-line-number">${lineNumber}</div>

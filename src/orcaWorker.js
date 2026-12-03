@@ -11,4 +11,10 @@ export default function activate(orca) {
   const worker = createRichdownWorker({ host: orca.host });
   orca.panels.handle("richdown.locateDocument", (input) => worker.locate(input));
   orca.panels.handle("richdown.readImage", (input) => worker.readImage(input));
+  orca.panels.handle("richdown.listTags", (input) => worker.listTags(input));
+  orca.panels.handle("richdown.saveAttachment", (input) => worker.saveAttachment(input));
+  orca.panels.handle("richdown.readEmbed", (input) => worker.readEmbed(input));
+  orca.panels.handle("richdown.openNote", (input) => worker.openNote(input));
+  orca.panels.handle("richdown.aiReview", (input) => worker.aiReview(input));
+  orca.panels.handle("richdown.markReviewed", (input) => worker.markReviewed(input));
 }

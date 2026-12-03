@@ -12,6 +12,21 @@ export function injectStyles() {
   const style = document.createElement("style");
   style.id = "richdown-global-styles";
   style.textContent = `
+    .cm-attachment-error {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      z-index: 10001;
+      max-width: min(32rem, 90vw);
+      transform: translateX(-50%);
+      border: 1px solid var(--vscode-inputValidation-errorBorder, var(--rip-danger));
+      border-radius: 6px;
+      padding: 8px 12px;
+      color: var(--rip-fg);
+      background: var(--rip-panel);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+      font: 13px var(--vscode-font-family);
+    }
     .cm-settings-root {
       position: fixed;
       right: 18px;

@@ -113,6 +113,9 @@ describe("createHtmlExport", () => {
       richTablePreview: true,
       mermaidPreview: true,
       gherkinPreview: true,
+      mathPreview: true,
+      showWhitespace: false,
+      aiReviewMarks: false,
       previewWidth: "wide",
     });
   });

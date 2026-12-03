@@ -377,6 +377,115 @@ describe("Orca editor host", () => {
     });
   });
 
+  it("asks the worker for the workspace's tags", async () => {
+    const fake = createFakeOrca();
+    fake.orca.plugin = {
+      request: vi.fn(async (name) =>
+        name === "richdown.locateDocument"
+          ? { documentPaths: ["/ws/notes.md"], workspaceRoot: "/ws" }
+          : { tags: [{ label: "idea", detail: "2 files" }] },
+      ),
+    };
+    const { host, received } = await createHost(fake);
+
+    host.postMessage({ type: "requestTagCompletions", requestId: "7" });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(received[0]).toEqual({
+      type: "tagCompletions",
+      requestId: "7",
+      items: [{ label: "idea", detail: "2 files" }],
+    });
+    expect(fake.orca.plugin.request).toHaveBeenCalledWith(
+      "richdown.listTags",
+      { workspaceRoot: "/ws" },
+      { timeoutMs: 30_000 },
+    );
+  });
+
+  it("saves pasted images through the worker with the plugin's settings", async () => {
+    const fake = createFakeOrca({ settings: { attachmentLocation: "documentFolder" } });
+    fake.orca.plugin = {
+      request: vi.fn(async (name) =>
+        name === "richdown.locateDocument"
+          ? { documentPaths: ["/ws/notes.md"], workspaceRoot: "/ws" }
+          : { path: "shot.png", name: "shot.png" },
+      ),
+    };
+    const { host, received } = await createHost(fake);
+    expect(host.initial.capabilities).toEqual({ saveAttachment: true, readEmbed: true });
+
+    host.postMessage({
+      type: "saveAttachment",
+      requestId: "a1",
+      name: "shot.png",
+      mimeType: "image/png",
+      data: "AA==",
+      source: "drop",
+    });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(received[0]).toEqual({ type: "attachmentSaved", requestId: "a1", path: "shot.png", name: "shot.png" });
+    expect(fake.orca.plugin.request.mock.calls[1][1]).toMatchObject({
+      documentPaths: ["/ws/notes.md"],
+      name: "shot.png",
+      settings: { location: "documentFolder" },
+    });
+  });
+
+  it("reports an error when the worker cannot save an image", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { host, received } = await createHost(createFakeOrca());
+    host.postMessage({ type: "saveAttachment", requestId: "a2", mimeType: "image/png", data: "AA==" });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(received[0]).toMatchObject({ type: "attachmentSaved", requestId: "a2" });
+    expect(received[0].error).toBeTruthy();
+  });
+
+  it("reads embedded notes and opens wikilinks through the worker", async () => {
+    const fake = createFakeOrca();
+    fake.orca.plugin = {
+      request: vi.fn(async (name) =>
+        name === "richdown.locateDocument"
+          ? { documentPaths: ["/ws/notes.md"], workspaceRoot: "/ws" }
+          : name === "richdown.readEmbed"
+            ? { found: true, markdown: "# Other", path: "/ws/Other.md" }
+            : { opened: true },
+      ),
+    };
+    const { host, received } = await createHost(fake);
+
+    host.postMessage({ type: "readEmbed", requestId: "e1", target: "Other", subpath: "", chain: [] });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(received[0]).toEqual({
+      type: "embedResolved",
+      requestId: "e1",
+      found: true,
+      markdown: "# Other",
+      path: "/ws/Other.md",
+    });
+
+    host.postMessage({ type: "openWikilink", href: "Other#^block" });
+    await vi.waitFor(() =>
+      expect(fake.orca.plugin.request).toHaveBeenCalledWith(
+        "richdown.openNote",
+        { target: "Other", documentPaths: ["/ws/notes.md"], workspaceRoot: "/ws" },
+        { timeoutMs: 30_000 },
+      ),
+    );
+
+    // A link into this document scrolls to it.
+    host.postMessage({ type: "openWikilink", href: "#^block" });
+    await vi.waitFor(() => expect(received).toHaveLength(2));
+    expect(received[1]).toEqual({ type: "reveal", target: { anchor: "^block" } });
+  });
+
+  it("answers no tags when the worker cannot list them", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { host, received } = await createHost(createFakeOrca());
+    host.postMessage({ type: "requestTagCompletions", requestId: "8" });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(received[0]).toEqual({ type: "tagCompletions", requestId: "8", items: [] });
+  });
+
   it("does not ask for remote images when they are turned off", async () => {
     const fake = createFakeOrca({ settings: { remoteImages: false } });
     fake.orca.plugin = { request: vi.fn() };

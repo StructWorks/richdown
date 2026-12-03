@@ -15,6 +15,11 @@ const workspaceRoot = path.resolve(import.meta.dirname, "..");
 const bundles = [
   { entry: "src/richEditor.js", outfile: "media/richEditor.js" },
   { entry: "src/mermaidLoader.js", outfile: "media/mermaid.js" },
+  {
+    entry: "src/katexLoader.js",
+    outfile: "media/katex.js",
+    options: { loader: { ".css": "text", ".woff2": "dataurl" } },
+  },
   { entry: "src/richDiff.js", outfile: "media/richDiff.js" },
 ];
 

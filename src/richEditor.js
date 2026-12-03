@@ -14,7 +14,7 @@ import {
 import { markdown } from "@codemirror/lang-markdown";
 import { yamlFrontmatter } from "@codemirror/lang-yaml";
 import { syntaxHighlighting } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
+import { EditorState, Prec } from "@codemirror/state";
 import {
   EditorView,
   highlightActiveLineGutter,
@@ -35,12 +35,19 @@ import {
   markdownHighlightStyle,
 } from "./rich-editor/presentation/codemirror/language.js";
 import { createMarkdownCompletion } from "./rich-editor/presentation/codemirror/completions.js";
+import { createAttachmentSupport } from "./rich-editor/presentation/codemirror/attachments.js";
 import { blockSelectionHighlight } from "./rich-editor/presentation/codemirror/blockSelection.js";
 import { createGitDiffGutter } from "./rich-editor/presentation/codemirror/gitDiffGutter.js";
+import { createAiReviewGutter } from "./rich-editor/presentation/codemirror/aiReviewGutter.js";
 import { createHeadingCursorFilter } from "./rich-editor/presentation/codemirror/headingCursor.js";
 import { createLintDecorations } from "./rich-editor/presentation/codemirror/lintDecorations.js";
 import { findLinkAtClick } from "./rich-editor/presentation/codemirror/links.js";
 import { pointerSelectionFocus } from "./rich-editor/presentation/codemirror/pointerSelectionFocus.js";
+import {
+  footnoteTarget,
+  getReferenceIndex,
+  revealFootnote,
+} from "./rich-editor/presentation/codemirror/referenceLinks.js";
 import { createWikilinkResolver } from "./rich-editor/presentation/markdown/wikilinkResolver.js";
 import { createSlashCommandController } from "./rich-editor/presentation/codemirror/slashCommands.js";
 import {
@@ -51,6 +58,8 @@ import { createPreviewExtensions } from "./rich-editor/presentation/codemirror/p
 import { createChatEditsBanner } from "./rich-editor/presentation/chatEdits/chatEditsBanner.js";
 import { createFallbackEditor } from "./rich-editor/presentation/fallback/fallbackEditor.js";
 import { createInlineMarkdownSupport } from "./rich-editor/presentation/markdown/inlineMarkdown.js";
+import { createMathRenderer } from "./rich-editor/presentation/math/mathRenderer.js";
+import { createNoteEmbeds } from "./rich-editor/presentation/embeds/noteEmbeds.js";
 import { createOutlineNavigation } from "./rich-editor/presentation/outline/outlineNavigation.js";
 import {
   revealHighlightField,
@@ -67,6 +76,7 @@ import {
   applyTheme,
 } from "./rich-editor/presentation/settings/themeController.js";
 import { createEditorThemeExtension } from "./rich-editor/presentation/styles/editorTheme.js";
+import { createFeatureThemeExtension } from "./rich-editor/presentation/styles/featureTheme.js";
 import { injectStyles } from "./rich-editor/presentation/styles/globalStyles.js";
 import { closeTableContextMenu } from "./rich-editor/presentation/table/tablePreview.js";
 
@@ -77,6 +87,7 @@ const root = document.querySelector("#editor");
 const initialDocument = host.initial.document ?? "";
 const initialSettings = host.initial.settings ?? {};
 const mermaidScriptUri = host.initial.mermaidScriptUri ?? "";
+const katexScriptUri = host.initial.katexScriptUri ?? "";
 const initialGitDiffChanges = host.initial.gitDiffChanges ?? [];
 const exportImageMap = host.initial.imageMap ?? {};
 const initialReveal = host.initial.reveal ?? null;
@@ -103,6 +114,13 @@ const chatEditsBanner = createChatEditsBanner({
   postMessage: (message) => host.postMessage(message),
 });
 const gitDiffGutter = createGitDiffGutter(initialGitDiffChanges);
+// Unreviewed AI-written lines; the host sends them as "aiReview" messages.
+// The setting is read on every redraw, so the settings menu toggles it.
+const aiReviewGutter = createAiReviewGutter({
+  postMessage: (message) => host.postMessage(message),
+  isEnabled: () => settings.aiReviewMarks,
+});
+let latestAiReviewLines = [];
 const lintDecorations = createLintDecorations();
 const settingsMenu = createSettingsMenuController({
   getSettings: () => settings,
@@ -118,6 +136,8 @@ const wikilinkResolver = createWikilinkResolver({
   },
   onChange: () => previewExtensions.refreshInline(view),
 });
+// KaTeX is only loaded once a formula is drawn.
+const mathRenderer = createMathRenderer({ katexScriptUri });
 const inlineMarkdown = createInlineMarkdownSupport({
   postMessage: (message) => host.postMessage(message),
   requestEditorMeasure,
@@ -125,6 +145,13 @@ const inlineMarkdown = createInlineMarkdownSupport({
     ? resolveExportImageSource
     : host.resolveImageSource,
   getWikilinkStatus: (target) => wikilinkResolver.status(target),
+  getReferenceIndex: () => (view ? getReferenceIndex(view.state) : null),
+  revealFootnote: (key) => {
+    if (view) {
+      revealFootnote(view, footnoteTarget(view.state, key, false));
+    }
+  },
+  getMathRenderer: () => (settings.mathPreview ? mathRenderer : null),
 });
 const {
   appendInlineMarkdown,
@@ -134,9 +161,26 @@ const {
   isRangeInsideRanges,
   wikilinkClassName,
 } = inlineMarkdown;
+// Pasted and dropped images, when the host can save them.
+const attachments = createAttachmentSupport({
+  postMessage: (message) => host.postMessage(message),
+  canSave: () => !readOnly && host.initial.capabilities?.saveAttachment === true,
+  getLinkFormat: () => settings.attachmentLinkFormat,
+});
 const markdownCompletion = createMarkdownCompletion({
   postMessage: (message) => host.postMessage(message),
 });
+// Note embeds (![[note]]), when the host can read notes; exports and hosts
+// without it show them as links.
+const noteEmbeds =
+  !exportMode && host.initial.capabilities?.readEmbed === true
+    ? createNoteEmbeds({
+        postMessage: (message) => host.postMessage(message),
+        createEmbeddedView,
+        requestEditorMeasure,
+        onChange: () => previewExtensions.refreshInline(view),
+      })
+    : null;
 const previewExtensions = createPreviewExtensions({
   appendInlineMarkdown,
   findMarkdownImages,
@@ -148,6 +192,9 @@ const previewExtensions = createPreviewExtensions({
   requestEditorMeasure,
   getSettings: () => settings,
   wikilinkClassName,
+  exportMode,
+  mathRenderer,
+  noteEmbeds,
 });
 
 
@@ -174,6 +221,54 @@ function resolveExportImageSource(src) {
     // Keep the original source when it is not valid URI text.
   }
   return Promise.reject(new Error("Image could not be resolved."));
+}
+
+// The nested editors of note embeds: read-only, without gutters, sized to
+// their content.
+const embeddedViewTheme = Prec.highest(
+  EditorView.theme({
+    "&": { height: "auto", backgroundColor: "transparent" },
+    ".cm-scroller": { overflow: "visible" },
+    ".cm-content": { maxWidth: "none", margin: "0", padding: "2px 0" },
+  }),
+);
+
+function createEmbeddedView({ parent, doc, extensions }) {
+  return new EditorView({
+    parent,
+    state: EditorState.create({
+      doc,
+      extensions: [
+        ...extensions,
+        EditorView.editable.of(false),
+        syntaxHighlighting(markdownHighlightStyle),
+        yamlFrontmatter({ content: markdown({ extensions: GFM, codeLanguages }) }),
+        ...previewExtensions.extensions,
+        EditorView.domEventHandlers({
+          click(event, embedded) {
+            const linkTarget = findLinkAtClick(embedded, event);
+            if (!linkTarget) {
+              return false;
+            }
+            event.preventDefault();
+            if (linkTarget.footnote !== undefined) {
+              return revealFootnote(embedded, linkTarget.footnote);
+            }
+            host.postMessage(
+              linkTarget.tag !== undefined
+                ? { type: "openTag", tag: linkTarget.tag }
+                : { type: linkTarget.wikilink ? "openWikilink" : "openLink", href: linkTarget.href },
+            );
+            return true;
+          },
+        }),
+        EditorView.lineWrapping,
+        createEditorThemeExtension(),
+        createFeatureThemeExtension(),
+        embeddedViewTheme,
+      ],
+    }),
+  });
 }
 
 function reportRichdownError(context, error) {
@@ -218,6 +313,8 @@ queueMicrotask(() => {
               ]
             : [
                 gitDiffGutter.extension,
+                // Read-only files cannot be reviewed here, so no marks.
+                ...(readOnly ? [] : [aiReviewGutter.extension]),
                 lintDecorations.extension,
                 lineNumbers(),
                 history(),
@@ -227,6 +324,7 @@ queueMicrotask(() => {
                 blockSelectionHighlight,
                 highlightActiveLineGutter(),
                 markdownCompletion.extension,
+                attachments.extension,
                 createHeadingCursorFilter({
                   isLineFocused: previewExtensions.isLineFocused,
                 }),
@@ -291,6 +389,15 @@ queueMicrotask(() => {
               }
 
               event.preventDefault();
+              // A footnote's definition (or first reference) is in this
+              // document, so the editor moves there itself.
+              if (linkTarget.footnote !== undefined) {
+                return revealFootnote(view, linkTarget.footnote);
+              }
+              if (linkTarget.tag !== undefined) {
+                host.postMessage({ type: "openTag", tag: linkTarget.tag });
+                return true;
+              }
               host.postMessage({
                 type: linkTarget.wikilink ? "openWikilink" : "openLink",
                 href: linkTarget.href,
@@ -343,6 +450,7 @@ queueMicrotask(() => {
             });
           }),
           createEditorThemeExtension(),
+          createFeatureThemeExtension(),
         ],
       }),
     });
@@ -350,6 +458,9 @@ queueMicrotask(() => {
       settingsMenu.render();
       outlineNavigation.render(view);
       gitDiffGutter.update(view, latestGitDiffChanges);
+      if (!readOnly) {
+        aiReviewGutter.update(view, latestAiReviewLines);
+      }
       lintDecorations.update(view, latestLintDiagnostics);
       if (initialReveal) {
         // Applied before the first paint, so the editor opens at the target
@@ -389,6 +500,16 @@ host.onMessage((message) => {
     return;
   }
 
+  if (message.type === "attachmentSaved") {
+    attachments.handleSaved(message);
+    return;
+  }
+
+  if (message.type === "tagCompletions") {
+    markdownCompletion.handleTagCompletions(message);
+    return;
+  }
+
   if (message.type === "wikilinksResolved") {
     wikilinkResolver.handleResolved(message);
     return;
@@ -396,6 +517,17 @@ host.onMessage((message) => {
 
   if (message.type === "wikilinksChanged") {
     wikilinkResolver.invalidate();
+    noteEmbeds?.invalidate();
+    return;
+  }
+
+  if (message.type === "embedResolved") {
+    noteEmbeds?.handleResolved(message);
+    return;
+  }
+
+  if (message.type === "embedsChanged") {
+    noteEmbeds?.invalidate();
     return;
   }
 
@@ -414,6 +546,14 @@ host.onMessage((message) => {
   if (message.type === "gitDiff") {
     latestGitDiffChanges = message.changes || [];
     gitDiffGutter.update(view, latestGitDiffChanges);
+    return;
+  }
+
+  if (message.type === "aiReview") {
+    latestAiReviewLines = message.lines || [];
+    if (!readOnly) {
+      aiReviewGutter.update(view, latestAiReviewLines);
+    }
     return;
   }
 

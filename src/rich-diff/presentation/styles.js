@@ -195,6 +195,50 @@ export function injectStyles() {
     .rdiff-wikilink {
       color: var(--rip-link);
     }
+    .rdiff-math-block {
+      padding: 2px 0;
+      overflow-x: auto;
+    }
+    .rdiff-math-source {
+      color: var(--rip-muted);
+      font-family: var(--vscode-editor-font-family, monospace);
+      font-size: 0.9em;
+    }
+    .rdiff-math.cm-math-error {
+      text-decoration: underline wavy var(--rip-danger, #f14c4c);
+    }
+    .rdiff-highlight {
+      border-radius: 3px;
+      padding: 0 0.1em;
+      color: inherit;
+      background: color-mix(in srgb, #f5d90a 42%, transparent);
+    }
+    .rdiff-comment {
+      color: var(--rip-muted);
+      opacity: 0.7;
+    }
+    .rdiff-tag {
+      border-radius: 999px;
+      padding: 0 0.45em;
+      color: var(--rip-link);
+      background: color-mix(in srgb, var(--rip-link) 13%, transparent);
+      font-size: 0.92em;
+    }
+    .rdiff-footnote {
+      padding: 0 0.12em;
+      color: var(--rip-link);
+      font-size: 0.72em;
+      line-height: 1;
+      cursor: help;
+    }
+    .rdiff-footnote-definition {
+      color: var(--rip-muted);
+      font-size: 0.92em;
+    }
+    .rdiff-footnote-label {
+      color: var(--rip-link);
+      font-weight: 650;
+    }
     .rdiff-callout {
       border-left: 0.25em solid var(--callout-color);
       padding-left: 0.9em;

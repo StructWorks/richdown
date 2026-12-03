@@ -11,6 +11,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { GFM } from "@lezer/markdown";
 
+import { normalizeRichEditorSettings } from "../../src/rich-editor/domain/settingsModel.js";
 import { codeLanguages } from "../../src/rich-editor/presentation/codemirror/language.js";
 import { createPreviewExtensions } from "../../src/rich-editor/presentation/codemirror/previewExtensions.js";
 import { createInlineMarkdownSupport } from "../../src/rich-editor/presentation/markdown/inlineMarkdown.js";
@@ -38,15 +39,8 @@ export function stubViewLayout(view, rect = {}) {
   return view;
 }
 
-export const defaultPreviewSettings = {
-  richTheme: "default",
-  richTablePreview: true,
-  mermaidPreview: true,
-  mermaidColorized: true,
-  mermaidPreviewSize: "readable",
-  gherkinPreview: true,
-  previewWidth: "default",
-};
+// The settings an editor starts with when the host sends none.
+export const defaultPreviewSettings = normalizeRichEditorSettings();
 
 export function createPreviewHarness({
   doc = "",
@@ -55,6 +49,8 @@ export function createPreviewHarness({
   readOnly = false,
   mermaidScriptUri = "",
   attach = false,
+  exportMode = false,
+  noteEmbeds = null,
   extraExtensions = [],
 } = {}) {
   const calls = { postMessage: [], errors: [], measures: [] };
@@ -76,6 +72,8 @@ export function createPreviewHarness({
     reportError: (context, error) => calls.errors.push({ context, error }),
     requestEditorMeasure: (view) => calls.measures.push(view),
     getSettings: () => activeSettings,
+    exportMode,
+    noteEmbeds,
   });
 
   // The view is deliberately left detached from the document by default:

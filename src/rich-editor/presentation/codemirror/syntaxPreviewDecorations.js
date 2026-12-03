@@ -18,6 +18,8 @@ import { findWikilinks, isImageTarget } from "../../../markdown/wikilinks.js";
 import { findHiddenHeadingPrefix } from "./headingCursor.js";
 import { isMarkdownMarker } from "./links.js";
 import { focusSelectionChanged, getFocusSelection } from "./pointerSelectionFocus.js";
+import { addReferenceDecorations } from "./referenceLinks.js";
+import { addObsidianDecorations } from "./obsidianSyntax.js";
 import {
   CheckboxWidget,
   CodeCopyButtonWidget,
@@ -36,6 +38,10 @@ export function createSyntaxPreviewDecorations({
   postMessage,
   refreshPreviewDecorations,
   wikilinkClassName = () => "cm-wikilink",
+  addInlineMathDecorations = () => {},
+  // (link, state) -> a widget drawing a note embed, or null to show the
+  // embed as a link (see embeds/noteEmbeds.js).
+  createNoteEmbedWidget = () => null,
 }) {
   const blockLineDecorations = ViewPlugin.fromClass(
     class {
@@ -622,6 +628,7 @@ export function createSyntaxPreviewDecorations({
   }
 
   const markdownMarker = Decoration.mark({ class: "cm-markdown-marker" });
+  const literalBracketsMark = Decoration.mark({ class: "cm-literal-brackets" });
   // The "```lang" and "```" of a fenced code block, which sit alone on their
   // lines and are styled apart from inline markers.
   const codeFenceMarker = Decoration.mark({
@@ -643,6 +650,16 @@ export function createSyntaxPreviewDecorations({
     );
   }
 
+  // "[text](url)", as opposed to "[text]" or "[text][label]".
+  function isInlineLinkSource(doc, node) {
+    return doc.sliceString(node.from, node.to).includes("](");
+  }
+
+  // "[^1]: text", which the parser reads as a link definition.
+  function isFootnoteDefinitionSource(doc, node) {
+    return doc.sliceString(node.from, Math.min(node.to, node.from + 2)) === "[^";
+  }
+
   function hasAncestor(nodeRef, name) {
     let node = nodeRef.node.parent;
     while (node) {
@@ -659,6 +676,10 @@ export function createSyntaxPreviewDecorations({
     // Image previews replace the whole Markdown image token. Keep their ranges
     // so syntax marks from the parser do not overlap the replacement widget.
     const imageRanges = [];
+    // Reference links and footnotes, and the bracketed spans the parser
+    // reads as links that are not inline links (see below).
+    const referenceRanges = [];
+    const bracketLinkRanges = [];
     const previewedBlockRanges = getPreviewedBlockRanges(view.state);
   
     for (const range of view.visibleRanges) {
@@ -714,6 +735,9 @@ export function createSyntaxPreviewDecorations({
         }
   
         addWikilinkDecorations(view.state, line, lineFocused, ranges, imageRanges);
+        addReferenceDecorations(view.state, line, lineFocused, ranges, referenceRanges);
+        addObsidianDecorations(view.state, line, ranges);
+        addInlineMathDecorations(view.state, line, lineFocused, ranges);
   
         position = line.to + 1;
         if (position > view.state.doc.length) break;
@@ -731,6 +755,32 @@ export function createSyntaxPreviewDecorations({
           }
   
           const nodeName = node.name;
+          // The parser takes any "[text]" or "[text][label]" for a link. The
+          // defined ones (and footnotes) are drawn by addReferenceDecorations;
+          // the rest are plain bracketed text, so their brackets stay.
+          if (
+            (nodeName === "Link" && !isInlineLinkSource(view.state.doc, node)) ||
+            (nodeName === "LinkReference" && isFootnoteDefinitionSource(view.state.doc, node))
+          ) {
+            if (!(nodeName === "Link" && isCalloutMarkerLink(view.state.doc, node))) {
+              bracketLinkRanges.push({ from: node.from, to: node.to });
+              // The syntax highlighter colors every parsed link; plain
+              // brackets read as text.
+              if (
+                nodeName === "Link" &&
+                !rangeIntersectsRanges(node.from, node.to, referenceRanges)
+              ) {
+                ranges.push({ from: node.from, to: node.to, decoration: literalBracketsMark });
+              }
+              return;
+            }
+          }
+          if (
+            ["LinkMark", "LinkLabel", "URL", "LinkTitle"].includes(nodeName) &&
+            isRangeInsideRanges(node.from, node.to, bracketLinkRanges)
+          ) {
+            return;
+          }
           // "> [!NOTE]" parses as a link with no target; shown as source,
           // it is the callout's type, not a link.
           if (nodeName === "Link" && isCalloutMarkerLink(view.state.doc, node)) {
@@ -820,6 +870,12 @@ export function createSyntaxPreviewDecorations({
             }),
           });
         }
+        continue;
+      }
+      const embedWidget = link.embed && !lineFocused ? createNoteEmbedWidget(link, state) : null;
+      if (embedWidget) {
+        imageRanges.push({ from, to });
+        ranges.push({ from, to, decoration: Decoration.replace({ widget: embedWidget }) });
         continue;
       }
       const marker = Decoration.mark({ class: "cm-markdown-marker" });

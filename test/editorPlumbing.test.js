@@ -434,6 +434,19 @@ describe("findLinkAtClick", () => {
     expect(clickAt(view, position)).toBeNull();
   });
 
+  it("hits a link by its label on the caret's line in read-only mode", () => {
+    // The viewer conceals the Markdown on every line, the caret's too.
+    const doc = "see [docs](notes.md)";
+    const view = mountView(doc, [EditorState.readOnly.of(true)], { attach: false });
+    view.posAtCoords = () => doc.indexOf("notes.md");
+    view.coordsAtPos = (pos) => ({ left: pos, right: pos + 1, top: 0, bottom: 10 });
+    view.dispatch({ selection: { anchor: 1 } });
+
+    expect(clickAt(view, doc.indexOf("notes.md"))).toBeNull();
+    view.posAtCoords = () => doc.indexOf("docs");
+    expect(clickAt(view, doc.indexOf("docs")).href).toBe("notes.md");
+  });
+
   it("finds a link that has a title", () => {
     const doc = 'jump to [setup](#setup "Setup section") now';
     const position = doc.indexOf("setup");

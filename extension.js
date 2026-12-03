@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const { execFile } = require('child_process');
 const {
+  containsMathSyntax,
   containsMermaidBlocks,
   createExportImageMap,
   createHtmlExport,
@@ -31,6 +32,16 @@ const {
   wikilinkCompletionItems
 } = require('./src/host/wikilinks');
 const { scanMarkdown } = require('./src/host/markdownStructure');
+const { createTagIndex, tagSearchQuery } = require('./src/host/tagIndex');
+const { extractEmbedSection, rebaseRelativeLinks } = require('./src/host/embedSections');
+const {
+  attachmentFileName,
+  attachmentFolder,
+  attachmentLinkPath,
+  decodeAttachment,
+  uniqueAttachmentName
+} = require('./src/host/attachments');
+const { createAiReviewController } = require('./src/host/aiReviewController');
 
 const richEditorViewType = 'richdown.richEditor';
 const legacyMarkdownEditorAssociationPatterns = ['*.md', '*.markdown'];
@@ -49,6 +60,24 @@ const markdownDiffEditorAssociationPatterns = ['*.md', '*.markdown'];
 const richThemeValues = ['default', 'midnight', 'graphite', 'forest', 'ivory', 'paper', 'solar'];
 const mermaidPreviewSizeValues = ['source', 'readable', 'large'];
 const previewWidthValues = ['default', 'wide'];
+// Rich editor settings added after the first ones, by the message the editor's
+// settings menu sends: the `richdown.*` setting it saves and the values it
+// accepts. getRichEditorSettings() reads the same keys.
+const richEditorSettingMessages = {
+  setMathPreview: { editorKey: 'mathPreview', configKey: 'mathPreview', defaultValue: true, accepts: isBoolean },
+  setShowWhitespace: { editorKey: 'showWhitespace', configKey: 'showWhitespace', defaultValue: false, accepts: isBoolean },
+  setAiReviewMarks: { editorKey: 'aiReviewMarks', configKey: 'aiReview.enabled', defaultValue: true, accepts: isBoolean },
+  setAttachmentLinkFormat: {
+    editorKey: 'attachmentLinkFormat',
+    configKey: 'attachments.linkFormat',
+    defaultValue: 'markdown',
+    accepts: value => value === 'markdown' || value === 'wikilink'
+  }
+};
+
+function isBoolean(value) {
+  return typeof value === 'boolean';
+}
 
 // Richdown editors by document uri, so the host can reach a webview that is
 // already open when another editor or a link targets its document.
@@ -78,6 +107,13 @@ const markdownQuality = createMarkdownQuality(vscode, {
     }
   },
   resolveMarkdownUri: resource => getMarkdownResourceUri(resource)
+});
+// Margin marks on lines AI agents wrote that nobody has reviewed yet (see
+// src/host/aiReviewController.js).
+const aiReviewMarks = createAiReviewController(vscode, {
+  runGit: async (cwd, args, options) =>
+    runGitCommand((await getGitApi())?.git?.path || 'git', cwd, args, options),
+  getGitApi
 });
 
 function activate(context) {
@@ -111,8 +147,10 @@ function activate(context) {
   registerMarkdownEditorRouting(context);
   registerChatEditTracking(context);
   registerWikilinkFileIndex(context);
+  registerEmbedWatching(context);
   registerCommitDiffView(context);
   markdownQuality.register(context);
+  aiReviewMarks.register(context);
   void syncMarkdownEditorAssociations();
 }
 
@@ -583,15 +621,17 @@ async function exportMarkdown(context, resource, format) {
           resolveWikilinkPath: name => findWikilinkFile({ uri }, name)
         });
         const includeMermaid = containsMermaidBlocks(markdown);
+        const includeKatex = containsMathSyntax(markdown);
 
         if (format === 'html') {
-          const assets = await copyRichdownExportAssets(context, targetUri, { includeMermaid });
+          const assets = await copyRichdownExportAssets(context, targetUri, { includeMermaid, includeKatex });
           const html = createHtmlExport({
             markdown,
             title,
             settings,
             richEditorScriptHref: assets.richEditorScriptHref,
             mermaidScriptHref: assets.mermaidScriptHref,
+            katexScriptHref: assets.katexScriptHref,
             imageMap,
             colorThemeKind: 'light'
           });
@@ -601,13 +641,14 @@ async function exportMarkdown(context, resource, format) {
           try {
             const tempHtmlPath = path.join(tempDirectory, `${sanitizeExportAssetName(title)}.html`);
             const tempHtmlUri = vscode.Uri.file(tempHtmlPath);
-            const assets = await copyRichdownExportAssets(context, tempHtmlUri, { includeMermaid });
+            const assets = await copyRichdownExportAssets(context, tempHtmlUri, { includeMermaid, includeKatex });
             const html = createHtmlExport({
               markdown,
               title,
               settings,
               richEditorScriptHref: assets.richEditorScriptHref,
               mermaidScriptHref: assets.mermaidScriptHref,
+              katexScriptHref: assets.katexScriptHref,
               imageMap,
               colorThemeKind: 'light'
             });
@@ -682,7 +723,7 @@ function getExportRichEditorSettings() {
   };
 }
 
-async function copyRichdownExportAssets(context, targetUri, { includeMermaid }) {
+async function copyRichdownExportAssets(context, targetUri, { includeMermaid, includeKatex = false }) {
   const assetDirectoryName = `${sanitizeExportAssetName(
     path.basename(targetUri.fsPath, path.extname(targetUri.fsPath))
   )}_assets`;
@@ -703,9 +744,19 @@ async function copyRichdownExportAssets(context, targetUri, { includeMermaid }) 
     mermaidScriptHref = `${encodeURIComponent(assetDirectoryName)}/mermaid.js`;
   }
 
+  let katexScriptHref = '';
+  if (includeKatex) {
+    await fs.promises.copyFile(
+      path.join(context.extensionPath, 'media', 'katex.js'),
+      path.join(assetDirectory, 'katex.js')
+    );
+    katexScriptHref = `${encodeURIComponent(assetDirectoryName)}/katex.js`;
+  }
+
   return {
     richEditorScriptHref: `${encodeURIComponent(assetDirectoryName)}/richEditor.js`,
-    mermaidScriptHref
+    mermaidScriptHref,
+    katexScriptHref
   };
 }
 
@@ -787,6 +838,7 @@ function createRichDiffPanel(context, documentUri, diffData) {
 
 const diffSettingKeys = [
   'richdown.richTheme',
+  'richdown.mathPreview',
   'richdown.mermaidPreview',
   'richdown.mermaidColorized',
   'richdown.mermaidPreviewSize',
@@ -1130,6 +1182,9 @@ function runGitCommand(gitPath, cwd, args, { input = '' } = {}) {
       }
       resolve(stdout);
     });
+    // Git may exit before reading its input (or need none); a write to the
+    // closed pipe must not become an unhandled error in the extension host.
+    child.stdin?.on('error', () => {});
     child.stdin?.end(input);
   });
 }
@@ -1747,8 +1802,22 @@ class RichdownEditorProvider {
     externalFileWatcher?.onDidCreate(handleWatchedFileChange);
 
     let lastChatEditsPending;
+    let embedsChangedTimer;
     const session = {
       ready: false,
+      // Files this editor shows in note embeds; when one changes the editor
+      // reads its embeds again.
+      embeddedPaths: new Set(),
+      notifyEmbedChange: filePath => {
+        if (!session.embeddedPaths.has(filePath)) {
+          return;
+        }
+        clearTimeout(embedsChangedTimer);
+        embedsChangedTimer = setTimeout(() => {
+          session.embeddedPaths.clear();
+          webviewPanel.webview.postMessage({ type: 'embedsChanged' });
+        }, 400);
+      },
       postMessage: message => webviewPanel.webview.postMessage(message),
       postLintDiagnostics: diagnostics => documentSync.postLintDiagnostics(diagnostics),
       refreshChatEdits: () => {
@@ -1762,6 +1831,8 @@ class RichdownEditorProvider {
     };
     const documentKey = document.uri.toString();
     richEditorSessions.set(documentKey, session);
+    const aiReview = aiReviewMarks.attach(document, message => webviewPanel.webview.postMessage(message));
+    webviewPanel.onDidDispose(() => aiReview.dispose());
 
     webviewPanel.webview.html = getRichEditorHtml(
       this.context,
@@ -1770,7 +1841,10 @@ class RichdownEditorProvider {
       getRichEditorSettings(),
       // Revealed before the first paint, so the editor does not draw the top
       // of the document and then jump.
-      takePendingReveal(documentKey)
+      takePendingReveal(documentKey),
+      // Pasted and dropped images are saved next to a document that has a
+      // folder (see saveRichEditorAttachment); notes are embedded by name.
+      { saveAttachment: !document.isUntitled, readEmbed: true }
     );
     scheduleGitDiffUpdate(document.getText(), 0);
 
@@ -1795,7 +1869,10 @@ class RichdownEditorProvider {
         event.affectsConfiguration('richdown.mermaidColorized') ||
         event.affectsConfiguration('richdown.mermaidPreviewSize') ||
         event.affectsConfiguration('richdown.gherkinPreview') ||
-        event.affectsConfiguration('richdown.previewWidth')
+        event.affectsConfiguration('richdown.previewWidth') ||
+        Object.values(richEditorSettingMessages).some(setting =>
+          event.affectsConfiguration(`richdown.${setting.configKey}`)
+        )
       ) {
         updateSettings();
       }
@@ -1827,6 +1904,7 @@ class RichdownEditorProvider {
       if (gitDiffUpdateTimer) {
         clearTimeout(gitDiffUpdateTimer);
       }
+      clearTimeout(embedsChangedTimer);
       if (externalFileUpdateTimer) {
         clearTimeout(externalFileUpdateTimer);
       }
@@ -1841,6 +1919,10 @@ class RichdownEditorProvider {
     });
 
     webviewPanel.webview.onDidReceiveMessage(async event => {
+      if (aiReview.handleMessage(event)) {
+        return;
+      }
+
       if (event.type === 'ready') {
         session.ready = true;
         // A reloaded webview starts without the banner state and counts its
@@ -1907,6 +1989,38 @@ class RichdownEditorProvider {
           requestId: event.requestId,
           items: await collectWikilinkCompletionItems(document, event.target)
         });
+        return;
+      }
+
+      if (event.type === 'readEmbed') {
+        const embed = await readNoteEmbed(document, event);
+        if (embed.path && !embed.cycle) {
+          session.embeddedPaths.add(embed.path);
+        }
+        webviewPanel.webview.postMessage({ type: 'embedResolved', requestId: event.requestId, ...embed });
+        return;
+      }
+
+      if (event.type === 'saveAttachment') {
+        webviewPanel.webview.postMessage({
+          type: 'attachmentSaved',
+          requestId: event.requestId,
+          ...(await saveRichEditorAttachment(document, event))
+        });
+        return;
+      }
+
+      if (event.type === 'requestTagCompletions') {
+        webviewPanel.webview.postMessage({
+          type: 'tagCompletions',
+          requestId: event.requestId,
+          items: await collectWorkspaceTags()
+        });
+        return;
+      }
+
+      if (event.type === 'openTag') {
+        await openTagSearch(event.tag);
         return;
       }
 
@@ -2014,6 +2128,19 @@ class RichdownEditorProvider {
         await vscode.workspace
           .getConfiguration('richdown')
           .update('previewWidth', event.value, vscode.ConfigurationTarget.Global);
+        return;
+      }
+
+      const setting = Object.prototype.hasOwnProperty.call(richEditorSettingMessages, event.type)
+        ? richEditorSettingMessages[event.type]
+        : undefined;
+      if (setting) {
+        if (!setting.accepts(event.value)) {
+          return;
+        }
+        await vscode.workspace
+          .getConfiguration('richdown')
+          .update(setting.configKey, event.value, vscode.ConfigurationTarget.Global);
       }
     });
   }
@@ -2034,7 +2161,13 @@ function getRichEditorSettings() {
     mermaidColorized: config.get('mermaidColorized', true),
     mermaidPreviewSize: config.get('mermaidPreviewSize', 'readable'),
     gherkinPreview: config.get('gherkinPreview', true),
-    previewWidth: config.get('previewWidth', 'default')
+    previewWidth: config.get('previewWidth', 'default'),
+    ...Object.fromEntries(
+      Object.values(richEditorSettingMessages).map(setting => [
+        setting.editorKey,
+        config.get(setting.configKey, setting.defaultValue)
+      ])
+    )
   };
 }
 
@@ -2492,6 +2625,138 @@ const wikilinkFileIndex = createWikilinkFileIndex({
   }
 });
 
+// The Markdown a note embed (![[note]], ![[note#Heading]], ![[note#^id]])
+// shows: the named note, cut to its section or block (see
+// src/host/embedSections.js), with relative links rewritten to work from the
+// embedding document. Notes that embed themselves are reported as a cycle.
+async function readNoteEmbed(document, request) {
+  try {
+    const target = typeof request.target === 'string' ? request.target : '';
+    const file = await findWikilinkFile(document, target);
+    if (!file || !isPathWithinAllowedScope(file, document.uri)) {
+      return { found: false };
+    }
+    if (!/\.(?:md|markdown)$/i.test(file)) {
+      // Other files (.base, .canvas, PDFs) are not drawn here.
+      return { found: false, unsupported: true };
+    }
+    const chain = Array.isArray(request.chain) ? request.chain : [];
+    if (file === document.uri.fsPath || chain.includes(file)) {
+      return { found: true, cycle: true, path: file };
+    }
+    const open = vscode.workspace.textDocuments.find(candidate => candidate.uri.fsPath === file);
+    const text = open
+      ? open.getText()
+      : Buffer.from(await vscode.workspace.fs.readFile(vscode.Uri.file(file))).toString('utf8');
+    const section = extractEmbedSection(normalizeToLf(text), request.subpath);
+    if (!section.found) {
+      return { found: false, missingSection: true, path: file };
+    }
+    return {
+      found: true,
+      path: file,
+      title: path.basename(file).replace(/\.(?:md|markdown)$/i, ''),
+      markdown: rebaseRelativeLinks(section.markdown, path.dirname(file), path.dirname(document.uri.fsPath))
+    };
+  } catch (error) {
+    return { found: false };
+  }
+}
+
+function notifyEmbedChange(filePath) {
+  for (const session of richEditorSessions.values()) {
+    session.notifyEmbedChange?.(filePath);
+  }
+}
+
+// Embedded notes that change, in an editor or on disk, are read again.
+function registerEmbedWatching(context) {
+  const watcher = vscode.workspace.createFileSystemWatcher('**/*.{md,markdown}', true, false, true);
+  context.subscriptions.push(
+    watcher,
+    watcher.onDidChange(uri => notifyEmbedChange(uri.fsPath)),
+    vscode.workspace.onDidChangeTextDocument(event => {
+      if (event.contentChanges.length > 0 && event.document.uri.scheme === 'file') {
+        notifyEmbedChange(event.document.uri.fsPath);
+      }
+    })
+  );
+}
+
+// Saves an image pasted or dropped into the rich editor where the
+// richdown.attachments.* settings say (see src/host/attachments.js) and
+// answers with the path for the editor to link, or an error.
+async function saveRichEditorAttachment(document, request) {
+  try {
+    const { bytes, mimeType } = decodeAttachment(request);
+    const config = vscode.workspace.getConfiguration('richdown', document.uri);
+    const documentFolderUri = vscode.Uri.joinPath(document.uri, '..');
+    const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+    const folderUri = documentFolderUri.with({
+      path: attachmentFolder({
+        documentFolder: documentFolderUri.path,
+        workspaceRoot: workspaceFolder?.uri.path,
+        settings: {
+          location: config.get('attachments.location'),
+          subfolder: config.get('attachments.subfolder'),
+          workspaceFolder: config.get('attachments.workspaceFolder')
+        }
+      })
+    });
+    await vscode.workspace.fs.createDirectory(folderUri);
+    const name = await uniqueAttachmentName(
+      attachmentFileName({ name: request.name, mimeType, source: request.source }),
+      async candidate => {
+        try {
+          await vscode.workspace.fs.stat(vscode.Uri.joinPath(folderUri, candidate));
+          return true;
+        } catch (error) {
+          return false;
+        }
+      }
+    );
+    const fileUri = vscode.Uri.joinPath(folderUri, name);
+    await vscode.workspace.fs.writeFile(fileUri, bytes);
+    return { path: attachmentLinkPath(documentFolderUri.path, fileUri.path), name };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    vscode.window.showErrorMessage(`Richdown could not save the image: ${message}`);
+    return { error: message };
+  }
+}
+
+// Tags used in the workspace's Markdown files, for "#" completion; see
+// src/host/tagIndex.js.
+const workspaceTags = createTagIndex({
+  listMarkdownFiles: async () =>
+    (await getWikilinkFiles()).filter(file => /\.(?:md|markdown)$/i.test(file)),
+  readText: file => fs.promises.readFile(file, 'utf8'),
+  statMtime: async file => (await fs.promises.stat(file)).mtimeMs
+});
+
+async function collectWorkspaceTags() {
+  try {
+    return await workspaceTags.collect();
+  } catch (error) {
+    return [];
+  }
+}
+
+// A click on a tag searches the workspace for it, like Obsidian's tag search.
+async function openTagSearch(tag) {
+  if (typeof tag !== 'string' || !tag) {
+    return;
+  }
+  await vscode.commands.executeCommand('workbench.action.findInFiles', {
+    query: tagSearchQuery(tag),
+    isRegex: true,
+    isCaseSensitive: false,
+    matchWholeWord: false,
+    filesToInclude: '*.md, *.markdown',
+    triggerSearch: true
+  });
+}
+
 function registerWikilinkFileIndex(context) {
   context.subscriptions.push(
     { dispose: () => wikilinkFileIndex.dispose() },
@@ -2604,16 +2869,19 @@ function resolveMarkdownImageUri(document, webview, src) {
   }
 }
 
-function getRichEditorHtml(context, webview, initialText, settings, initialReveal) {
+function getRichEditorHtml(context, webview, initialText, settings, initialReveal, capabilities = {}) {
   const nonce = getNonce();
   const scriptUri = getWebviewMediaUri(context, webview, 'richEditor.js');
   const mermaidScriptUri = getWebviewMediaUri(context, webview, 'mermaid.js');
+  // KaTeX (with its fonts inlined, hence font-src data:) is loaded only when a
+  // document has math.
+  const katexScriptUri = getWebviewMediaUri(context, webview, 'katex.js');
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: http: data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: http: data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; font-src ${webview.cspSource} data:; script-src ${webview.cspSource} 'nonce-${nonce}';">
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -2635,8 +2903,10 @@ function getRichEditorHtml(context, webview, initialText, settings, initialRevea
   <script type="application/json" id="initial-document">${serializeForScript(initialText)}</script>
   <script type="application/json" id="initial-settings">${serializeForScript(settings)}</script>
   <script type="application/json" id="mermaid-script-uri">${serializeForScript(mermaidScriptUri.toString())}</script>
+  <script type="application/json" id="katex-script-uri">${serializeForScript(katexScriptUri.toString())}</script>
   <script type="application/json" id="initial-git-diff">${serializeForScript([])}</script>
   <script type="application/json" id="initial-reveal">${serializeForScript(initialReveal ?? null)}</script>
+  <script type="application/json" id="initial-capabilities">${serializeForScript(capabilities)}</script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
@@ -2655,13 +2925,14 @@ function getWebviewMediaUri(context, webview, fileName) {
 
 function getRichDiffHtml(context, webview, diffData, settings) {
   const nonce = getNonce();
+  const katexScriptUri = getWebviewMediaUri(context, webview, 'katex.js');
   const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'richDiff.js'));
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: http: data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} https: http: data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; font-src ${webview.cspSource} data:; script-src ${webview.cspSource} 'nonce-${nonce}';">
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -2682,6 +2953,7 @@ function getRichDiffHtml(context, webview, diffData, settings) {
   <div id="diff" aria-label="Richdown diff"></div>
   <script type="application/json" id="initial-diff">${serializeForScript(diffData)}</script>
   <script type="application/json" id="initial-settings">${serializeForScript(settings)}</script>
+  <script type="application/json" id="katex-script-uri">${serializeForScript(katexScriptUri)}</script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;

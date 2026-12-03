@@ -121,6 +121,35 @@ describe("resolveLintConfig", () => {
     const { rules } = resolveLintConfig({ lint: { default: true } });
     expect(rules["line-length"]).toEqual({ severity: "warning", options: { max: 120 } });
   });
+
+  it("resolves the AI instruction file patterns", () => {
+    const defaults = resolveLintConfig({}).aiInstructionFiles;
+    expect(defaults).toContain("CLAUDE.md");
+    expect(defaults).toContain(".github/copilot-instructions.md");
+    expect(resolveLintConfig({ lint: false }).aiInstructionFiles).toEqual(defaults);
+    expect(resolveLintConfig({ lint: { aiInstructions: {} } }).aiInstructionFiles).toEqual(defaults);
+    expect(resolveLintConfig({ lint: { aiInstructions: false } }).aiInstructionFiles).toEqual([]);
+    expect(
+      resolveLintConfig({ lint: { aiInstructions: { files: [" PROMPT.md ", "", 3, "docs/*.md"] } } })
+        .aiInstructionFiles,
+    ).toEqual(["PROMPT.md", "docs/*.md"]);
+  });
+
+  it("accepts options for the AI instruction rules", () => {
+    const { rules } = resolveLintConfig({
+      lint: {
+        rules: {
+          "ai-token-budget": { maxTokens: 2000 },
+          "ai-heading-structure": { severity: "warning", maxDepth: 0, maxLinesWithoutHeading: 60 },
+        },
+      },
+    });
+    expect(rules["ai-token-budget"]).toEqual({ severity: "warning", options: { maxTokens: 2000 } });
+    expect(rules["ai-heading-structure"]).toEqual({
+      severity: "warning",
+      options: { maxDepth: 4, maxLinesWithoutHeading: 60 },
+    });
+  });
 });
 
 describe("createDefaultConfigText", () => {
@@ -129,6 +158,7 @@ describe("createDefaultConfigText", () => {
     expect(error).toBeUndefined();
     expect(resolveFormatConfig(config)).toEqual(resolveFormatConfig({}));
     expect(resolveLintConfig(config)).toEqual(resolveLintConfig({}));
+    expect(config.lint.aiInstructions.files).toContain("SKILL.md");
   });
 });
 
@@ -138,6 +168,21 @@ describe("configuration schema", () => {
       readFileSync(path.join(repoRoot, "schemas", "richdownrc.schema.json"), "utf8"),
     );
     expect(committed).toEqual(JSON.parse(JSON.stringify(buildConfigSchema())));
+  });
+
+  it("describes the AI instruction files and rules", () => {
+    const lint = buildConfigSchema().properties.lint.anyOf[1].properties;
+    expect(lint.aiInstructions.anyOf[1].properties.files.default).toContain("AGENTS.md");
+    expect(Object.keys(lint.rules.properties)).toEqual(
+      expect.arrayContaining([
+        "ai-broken-reference",
+        "ai-skill-frontmatter",
+        "ai-duplicate-instruction",
+        "ai-token-budget",
+        "ai-heading-structure",
+      ]),
+    );
+    expect(buildConfigSchema().properties.format.anyOf[1].properties.aiInstructions).toBeUndefined();
   });
 
   it("is the schema package.json contributes for .richdownrc.json", () => {

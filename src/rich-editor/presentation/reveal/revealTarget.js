@@ -7,6 +7,7 @@
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
 import { findHeadingAnchor } from "../codemirror/completions.js";
+import { findBlockIdLine } from "../../../host/embedSections.js";
 
 const setRevealHighlight = StateEffect.define();
 const revealMark = Decoration.mark({ class: "cm-richdown-reveal-match" });
@@ -45,6 +46,15 @@ export function resolveRevealRange(doc, target) {
       heading: false,
     };
   }
+  if (typeof target?.anchor === "string" && target.anchor.startsWith("^")) {
+    // An Obsidian block id, from a [[note#^id]] link.
+    const index = findBlockIdLine(doc.toString(), target.anchor);
+    if (index < 0) {
+      return null;
+    }
+    const line = doc.line(index + 1);
+    return { anchor: line.from, head: line.from, from: line.from, to: line.to, heading: false };
+  }
   if (typeof target?.anchor === "string") {
     const heading = findHeadingAnchor(doc, target.anchor);
     return heading
@@ -68,7 +78,7 @@ export function revealInEditor(view, target) {
   view.dispatch({
     selection: { anchor: range.anchor, head: range.head },
     effects: [
-      EditorView.scrollIntoView(range.from, {
+      EditorView.scrollIntoView(visibleLineStart(view.state.doc, range.from), {
         y: range.heading ? "start" : "center",
       }),
       setRevealHighlight.of(
@@ -82,6 +92,19 @@ export function revealInEditor(view, target) {
     view.focus();
   }
   return true;
+}
+
+// Concealed Markdown markers are laid out at font-size 0, and WebKit reports
+// no rectangle for a position inside them, so CodeMirror silently skips
+// scrolling to the start of a `## Heading` line (iOS, Safari). Aim at the
+// first character after the `#` marks instead, which is on the same line.
+export function visibleLineStart(doc, position) {
+  const line = doc.lineAt(position);
+  if (position !== line.from) {
+    return position;
+  }
+  const marker = line.text.match(/^ {0,3}#{1,6}[ \t]+(?=\S)/);
+  return marker ? position + marker[0].length : position;
 }
 
 function toOffset(doc, position) {

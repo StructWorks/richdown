@@ -2,7 +2,7 @@
   "name": "richdown",
   "displayName": "Richdown",
   "description": "Edit Markdown with a rich inline preview, editable tables, colored Mermaid diagrams, Gherkin boards, HTML/PDF export, Richdown diffs, and a focused writing flow in VS Code.",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "publisher": "mytooyodev",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
@@ -52,10 +52,11 @@
     "vscode:prepublish": "npm run build:all",
     "build": "esbuild src/richEditor.js --bundle --format=iife --outfile=media/richEditor.js",
     "build:mermaid": "esbuild src/mermaidLoader.js --bundle --format=iife --outfile=media/mermaid.js",
+    "build:katex": "esbuild src/katexLoader.js --bundle --format=iife --loader:.css=text --loader:.woff2=dataurl --outfile=media/katex.js",
     "build:diff": "esbuild src/richDiff.js --bundle --format=iife --outfile=media/richDiff.js",
     "build:orca": "node scripts/build-orca-plugin.mjs",
     "publish:orca": "node scripts/publish-orca-plugin.mjs",
-    "build:all": "npm run build && npm run build:mermaid && npm run build:diff",
+    "build:all": "npm run build && npm run build:mermaid && npm run build:katex && npm run build:diff",
     "generate:schema": "node scripts/generate-config-schema.mjs",
     "package:vsix": "vsce package",
     "test": "vitest run",
@@ -141,6 +142,11 @@
         "command": "richdown.createConfig",
         "title": "Richdown: Create Formatter and Lint Configuration",
         "shortTitle": "Create .richdownrc.json"
+      },
+      {
+        "command": "richdown.markAiReviewed",
+        "title": "Richdown: Mark AI-Written Lines as Reviewed",
+        "shortTitle": "Mark AI Lines Reviewed"
       }
     ],
     "languages": [
@@ -273,6 +279,67 @@
           ],
           "description": "Controls the content width used inside the Rich Editor."
         },
+        "richdown.mathPreview": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Render math written the way GitHub does (`$...$`, `` $`...`$ ``, `$$...$$` and ` ```math ` blocks) with KaTeX in the Rich Editor and Richdown Diff. KaTeX is only loaded for documents that contain math."
+        },
+        "richdown.showWhitespace": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show full-width spaces, tabs and spaces at the end of a line in the Rich Editor. Two spaces at the end of a line, which Markdown turns into a line break, get their own mark."
+        },
+        "richdown.attachments.location": {
+          "type": "string",
+          "default": "subfolder",
+          "enum": [
+            "documentFolder",
+            "subfolder",
+            "workspaceFolder"
+          ],
+          "enumDescriptions": [
+            "Save next to the document.",
+            "Save in a folder under the document's folder (`richdown.attachments.subfolder`).",
+            "Save in one folder of the workspace (`richdown.attachments.workspaceFolder`)."
+          ],
+          "markdownDescription": "Where an image pasted or dropped into the Rich Editor is saved."
+        },
+        "richdown.attachments.subfolder": {
+          "type": "string",
+          "default": "assets",
+          "markdownDescription": "Folder under the document's folder for pasted and dropped images, when `#richdown.attachments.location#` is `subfolder`."
+        },
+        "richdown.attachments.workspaceFolder": {
+          "type": "string",
+          "default": "attachments",
+          "markdownDescription": "Folder, relative to the workspace folder, for pasted and dropped images, when `#richdown.attachments.location#` is `workspaceFolder`."
+        },
+        "richdown.attachments.linkFormat": {
+          "type": "string",
+          "default": "markdown",
+          "enum": [
+            "markdown",
+            "wikilink"
+          ],
+          "enumDescriptions": [
+            "A Markdown image with a relative path: `![](assets/image.png)`.",
+            "An Obsidian embed: `![[image.png]]`."
+          ],
+          "markdownDescription": "How the Rich Editor links a pasted or dropped image."
+        },
+        "richdown.aiReview.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Mark lines written by AI agents that nobody has reviewed yet in the Rich Editor's margin. A line counts as written by an agent when the commit that last changed it has a trailer such as `Co-Authored-By: Claude`, or when an agent changed it in this window and it is not committed yet. Reviewed lines are recorded in `.richdown/reviews/`."
+        },
+        "richdown.aiReview.trailers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "More names to recognize in `Co-Authored-By` (or `Generated-By`, `Assisted-By`) commit trailers as AI agents, besides the built-in ones (Claude, Copilot, Codex, Cursor, Gemini, Aider, Devin, Jules, Amp, Windsurf, Cline, Qwen, OpenHands, ChatGPT, OpenAI)."
+        },
         "richdown.lint.enabled": {
           "type": "boolean",
           "default": true,
@@ -404,6 +471,10 @@
         },
         {
           "command": "richdown.createConfig"
+        },
+        {
+          "command": "richdown.markAiReviewed",
+          "when": "resourceExtname == .md || resourceExtname == .markdown"
         }
       ]
     }
@@ -432,17 +503,18 @@
     "@eslint/js": "^10.0.1",
     "@lezer/highlight": "^1.2.3",
     "@lezer/markdown": "^1.6.3",
-    "@vitest/coverage-v8": "^4.1.10",
+    "@vitest/coverage-v8": "^4.1.12",
     "@vscode/vsce": "^3.9.1",
     "esbuild": "^0.28.0",
     "eslint": "^10.8.0",
     "globals": "^17.8.0",
     "jsdom": "^29.1.1",
     "ovsx": "^0.10.12",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.12"
   },
   "dependencies": {
     "highlight.js": "^11.11.1",
+    "katex": "^0.19.1",
     "mermaid": "^11.15.0"
   }
 }

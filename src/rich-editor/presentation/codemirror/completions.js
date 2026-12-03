@@ -9,7 +9,9 @@
 // extension host ever answers (standalone/HTML-export previews), and fence
 // language ids are offered locally because no provider covers them.
 import { autocompletion } from "@codemirror/autocomplete";
+import { syntaxTree } from "@codemirror/language";
 import { findFrontmatterBlock } from "../../domain/markdownBlocks.js";
+import { findTags } from "../../../markdown/obsidian.js";
 import { codeLanguages } from "./language.js";
 
 const LINK_TARGET_PATTERN = /!?\[[^\]]*\]\([^)\s]*$/;
@@ -17,6 +19,9 @@ const LINK_TARGET_PATTERN = /!?\[[^\]]*\]\([^)\s]*$/;
 const WIKILINK_NAME_PATTERN = /\[\[([^[\]|#\n]*)$/;
 const WIKILINK_HEADING_PATTERN = /\[\[([^[\]|#\n]*)#([^[\]|\n]*)$/;
 const FENCE_PATTERN = /^\s{0,3}(`{3,}|~{3,}|:{3,})([\w+#-]*)$/;
+// "#tag" while typing an Obsidian tag.
+const TAG_PATTERN = /(?:^|\s)#([\p{L}\p{N}\p{M}_\-/]*)$/u;
+const TAG_CHARACTERS = /^[\p{L}\p{N}\p{M}_\-/]*$/u;
 const WORDISH_PATTERN = /[\w#/.-]+$/;
 
 // vscode.CompletionItemKind → CodeMirror completion type (CSS class only).
@@ -49,6 +54,7 @@ export function createMarkdownCompletion({ postMessage }) {
   const pendingHostRequests = new Map();
   const pendingLinkRequests = new Map();
   const pendingWikilinkRequests = new Map();
+  const pendingTagRequests = new Map();
   // null = unknown, false = a request timed out (standalone/export preview),
   // true = the extension host answered at least once.
   let hostAvailable = null;
@@ -79,6 +85,69 @@ export function createMarkdownCompletion({ postMessage }) {
     }
     pendingWikilinkRequests.delete(message.requestId);
     pending(Array.isArray(message.items) ? message.items : []);
+  }
+
+  function handleTagCompletions(message) {
+    const pending = pendingTagRequests.get(message.requestId);
+    if (!pending) {
+      return;
+    }
+    pendingTagRequests.delete(message.requestId);
+    pending(Array.isArray(message.items) ? message.items : []);
+  }
+
+  // Tags after "#": the workspace's from the host (VS Code collects them from
+  // every Markdown file), merged with this document's own.
+  async function tagSource(context) {
+    const line = context.state.doc.lineAt(context.pos);
+    const before = line.text.slice(0, context.pos - line.from);
+    const match = before.match(TAG_PATTERN);
+    // "#" alone at the start of a line is a heading being typed.
+    if (!match || (!match[1] && !before.slice(0, -1).trim())) {
+      return null;
+    }
+    if (isInsideCode(context.state, context.pos) || isInsideFrontmatter(context)) {
+      return null;
+    }
+    const hostItems = await requestWithTimeout(
+      pendingTagRequests,
+      { type: "requestTagCompletions" },
+      2000,
+    );
+    if (context.aborted) {
+      return null;
+    }
+    const items = new Map();
+    for (const item of hostItems) {
+      const label = typeof item === "string" ? item : item?.label;
+      if (typeof label === "string" && label) {
+        items.set(label, typeof item === "object" ? item.detail : undefined);
+      }
+    }
+    const typed = match[1];
+    for (let number = 1; number <= context.state.doc.lines; number += 1) {
+      const text = context.state.doc.line(number).text;
+      if (!text.includes("#")) {
+        continue;
+      }
+      for (const found of findTags(text)) {
+        if (!items.has(found.tag) && !(number === line.number && found.tag === typed)) {
+          items.set(found.tag, undefined);
+        }
+      }
+    }
+    if (items.size === 0) {
+      return null;
+    }
+    return {
+      from: context.pos - typed.length,
+      options: [...items].map(([label, detail]) => ({
+        label,
+        ...(detail ? { detail: String(detail) } : {}),
+        type: "text",
+      })),
+      validFor: TAG_CHARACTERS,
+    };
   }
 
   function requestWithTimeout(pendingMap, message, timeoutMs) {
@@ -301,13 +370,23 @@ export function createMarkdownCompletion({ postMessage }) {
 
   return {
     extension: autocompletion({
-      override: [fenceLanguageSource, wikilinkSource, hostCompletionSource],
+      override: [fenceLanguageSource, wikilinkSource, tagSource, hostCompletionSource],
       icons: false,
     }),
     handleHostCompletions,
     handleLinkCompletions,
     handleWikilinkCompletions,
+    handleTagCompletions,
   };
+}
+
+function isInsideCode(state, position) {
+  for (let node = syntaxTree(state).resolveInner(position, -1); node; node = node.parent) {
+    if (["InlineCode", "FencedCode", "CodeBlock", "CodeText"].includes(node.name)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function isInsideFrontmatter(context) {
