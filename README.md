@@ -25,6 +25,9 @@ Markdown files open in Richdown from then on. Use the editor title button or `Ri
 - Headings, emphasis, links, images, quotes, task checkboxes, and code blocks are rendered inline. Click a line to see its Markdown.
 - YAML front matter is shown as a tidy card with tag chips.
 - Inline code color values such as `#ff0066` get a color swatch, in tables too.
+- Math written the way GitHub writes it (`$...$`, `$$...$$`, and ` ```math ` blocks) is drawn with KaTeX. Prices such as "$5 and $10" stay text, and KaTeX is only loaded for documents with math.
+- Footnotes (`[^1]`, `^[inline]`) show as numbers you can hover, and click to jump to the note and back. Reference links (`[text][ref]`) open their defined URL.
+- Turn on **Show whitespace** to see full-width spaces, tabs, and trailing spaces, including the two spaces that make a Markdown line break.
 
 ### 🧜 Mermaid diagrams you can edit by hand
 
@@ -43,11 +46,20 @@ Markdown files open in Richdown from then on. Use the editor title button or `Ri
 - **Gherkin**: `gherkin` and `feature` code blocks become switchable BDD boards of scenarios and steps.
 - **Callouts**: GitHub alerts and Obsidian callouts with their icons and colors; Obsidian callouts fold with `+` / `-`.
 
+### 🪨 At home in an Obsidian vault
+
+- `[[wikilinks]]` open the note found by name, with completion as you type `[[`.
+- `![[note]]`, `![[note#Heading]]`, and `![[note#^block]]` embed a note, a section, or a block, and `[[note#^block]]` jumps to the block.
+- `==highlights==`, `%%comments%%` (hidden in exports), and `#tags` with completion; clicking a tag searches the workspace for it.
+- Paste or drop an image to save it in the folder you choose and link it, as `![](assets/…)` or `![[…]]`.
+
 ### 🤖 Made for working with AI agents
 
 - When Claude Code, Codex, or any other tool writes the file, the open editor updates on its own.
 - Links from Claude Code and Codex open in Richdown at the right line, with the match highlighted.
 - GitHub Copilot's pending edits show a banner with **Keep**, **Undo**, and **Review Changes**.
+- Lines an AI agent wrote that nobody has reviewed yet get a purple mark in the margin: lines from commits with a trailer such as `Co-Authored-By: Claude`, and Copilot's uncommitted chat edits. Hover for the agent and commit; click to mark the line, its section, or the document as reviewed. Reviews are saved in `.richdown/reviews/` so the team shares them, and a line an agent changes again is marked again.
+- Lint rules for `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, and other agent instruction files catch broken `@imports` and links, invalid `SKILL.md` front matter, repeated instructions, and files that grow past a token budget. The status bar shows an approximate token count for every Markdown file.
 
 ### 🔍 Review changes as rendered Markdown
 
@@ -62,7 +74,6 @@ Markdown files open in Richdown from then on. Use the editor title button or `Ri
 - Format on demand (`Shift+Alt+F`) or on save: headings, list markers, aligned tables, and blank lines.
 - Lint problems appear as squiggles, in the Problems panel, and on an overview ruler. Includes optional Japanese writing rules.
 - Export to HTML or PDF with the same look as the editor.
-- Obsidian-style `[[wikilinks]]` and `![[embeds]]`, with completion as you type `[[`.
 - Several built-in light and dark themes, or follow your VS Code theme.
 
 ## Keyboard tips
@@ -88,6 +99,7 @@ Markdown files open in Richdown from then on. Use the editor title button or `Ri
 | `Richdown: Export HTML` / `Export PDF` | Export the current file; PDF uses an installed Chromium-based browser |
 | `Richdown: Format Document` | Format with the rules in `.richdownrc.json` |
 | `Richdown: Create Formatter and Lint Configuration` | Create a `.richdownrc.json` that lists every rule |
+| `Richdown: Mark AI-Written Lines as Reviewed` | Mark every AI-written line of the current file as reviewed |
 
 ## Settings
 
@@ -102,6 +114,14 @@ Markdown files open in Richdown from then on. Use the editor title button or `Ri
 | `richdown.mermaidColorized` | `true` | Use Richdown's color palette for Mermaid |
 | `richdown.mermaidPreviewSize` | `readable` | Height of Mermaid previews |
 | `richdown.gherkinPreview` | `true` | Render Gherkin blocks as BDD boards |
+| `richdown.mathPreview` | `true` | Render math with KaTeX |
+| `richdown.showWhitespace` | `false` | Show full-width spaces, tabs, and trailing spaces |
+| `richdown.attachments.location` | `subfolder` | Where pasted and dropped images are saved: `documentFolder`, `subfolder`, or `workspaceFolder` |
+| `richdown.attachments.subfolder` | `assets` | Folder under the document's folder, for `subfolder` |
+| `richdown.attachments.workspaceFolder` | `attachments` | Folder of the workspace, for `workspaceFolder` |
+| `richdown.attachments.linkFormat` | `markdown` | Link saved images as `![](path)` (`markdown`) or `![[name]]` (`wikilink`) |
+| `richdown.aiReview.enabled` | `true` | Mark AI-written lines nobody has reviewed yet |
+| `richdown.aiReview.trailers` | `[]` | More agent names to recognize in `Co-Authored-By` commit trailers |
 | `richdown.lint.enabled` | `true` | Check Markdown and report problems |
 | `richdown.formatOnSave` | `false` | Format when saving (not on auto save after a delay) |
 
@@ -135,6 +155,8 @@ Rules are turned on or off in a `.richdownrc.json` file. Richdown uses the neare
 - Silence lint rules with `<!-- richdown-lint-disable-next-line rule-name -->`, or for a range with `<!-- richdown-lint-disable rule-name -->` … `<!-- richdown-lint-enable rule-name -->`. Without rule names, the comment applies to every rule.
 
 The formatter never changes fenced code, front matter, HTML blocks, or block quotes, and leaves a construct alone when rewriting it would change how it renders.
+
+The `ai-*` rules only run on agent instruction files: `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENT.md`, `GEMINI.md`, `SKILL.md`, `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`, `.claude/agents/*.md`, `.claude/commands/**/*.md`, `.cursor/rules/**/*.{md,mdc}`, and `.windsurf/rules/*.md`. Replace the list with `"lint": { "aiInstructions": { "files": [...] } }` (names, or paths with `*`, `**/`, `?`, and `{a,b}`), or turn the rules off for every file with `"files": false`.
 
 Japanese writing rules (`ja-*`) check prose only: code, URLs, link destinations, HTML tags, and front matter are skipped. They are off in the formatter by default. A rule that both lints and formats has the same name in both sections, and a lint suppression comment for it also keeps the formatter off those lines.
 
@@ -184,6 +206,8 @@ Japanese writing rules (`ja-*`) check prose only: code, URLs, link destinations,
 | `ordered-list-numbering` | warning | Ordered list numbers out of sequence. |
 | `table-column-count` | warning | Table rows with a different cell count than the header. |
 | `no-empty-links` | warning | Links without a destination. |
+| `no-undefined-footnotes` | warning | Footnote references (`[^1]`) without a definition. |
+| `no-unused-footnotes` | info | Footnote definitions nothing refers to. |
 | `no-reversed-links` | warning | `(text)[url]` instead of `[text](url)`. |
 | `no-missing-image-alt` | info | Images without alternate text. |
 | `no-broken-anchors` | warning | `#anchor` links that match no heading in the document. |
@@ -200,6 +224,11 @@ Japanese writing rules (`ja-*`) check prose only: code, URLs, link destinations,
 | `ja-no-halfwidth-kana` | warning | Half-width katakana. |
 | `ja-no-zenkaku-space` | off | Full-width spaces (U+3000). |
 | `ja-symbol-width` | off (`"style": "fullwidth"`) | Half-width `!?()` in Japanese text, or full-width `！？（）` with `"halfwidth"`. |
+| `ai-broken-reference` | warning | In agent instruction files: `@path` imports, relative links, and file paths in code spans that point to missing files (only inside the document's folder, the workspace, and for `@~/` the home folder). |
+| `ai-skill-frontmatter` | error | In `SKILL.md`: missing or invalid `name` (lowercase letters, digits, hyphens; up to 64 characters) or `description` (up to 1024 characters). |
+| `ai-duplicate-instruction` | warning | In agent instruction files: the same or a nearly identical instruction more than once. |
+| `ai-token-budget` | warning (`"maxTokens": 5000`) | In agent instruction files: an approximate token count above the budget. |
+| `ai-heading-structure` | info (`"maxDepth": 4`, `"maxLinesWithoutHeading": 40`) | In agent instruction files: long text without headings, or headings nested too deep. |
 
 </details>
 
@@ -222,8 +251,10 @@ An Orca editor receives the file's text but not its path, and it has no file sys
 
 Some features work differently from VS Code:
 
-- Web links and links within the document (`#heading`, `#L12`) work; links to other files and wikilinks are drawn as plain links.
+- Web links, links within the document (`#heading`, `#L12`), and wikilinks to other notes work; other links to files are drawn as plain links.
+- Note embeds, tag completion, and pasted images go through the worker too: it reads embedded notes and the workspace's tags, and saves pasted images, only inside the open file's workspace. Embedded notes are read again when you return to the editor.
 - Lint and formatting use Richdown's default rules, because `.richdownrc.json` cannot be read. Format with `Shift+Alt+F`.
+- AI review marks come from the worker, which runs Git in the open file's repository; agent writes merged into the open file count as agent lines until committed. Marks are refreshed every 20 seconds and when you return to the editor.
 - Git change markers, Richdown Diff, the Markdown commit diff, and HTML/PDF export are available in VS Code only.
 
 </details>
