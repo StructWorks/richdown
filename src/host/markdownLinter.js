@@ -119,6 +119,17 @@ const lintRules = [
     run: checkEmptyLinks,
   },
   {
+    name: "no-undefined-footnotes",
+    description: "Footnote references ([^1]) should have a definition ([^1]: text).",
+    run: checkUndefinedFootnotes,
+  },
+  {
+    name: "no-unused-footnotes",
+    description: "Footnote definitions should be referenced somewhere in the document.",
+    defaultSeverity: "info",
+    run: checkUnusedFootnotes,
+  },
+  {
     name: "no-reversed-links",
     description: "Links should be written [text](url), not (text)[url].",
     run: checkReversedLinks,
@@ -572,6 +583,58 @@ function checkEmptyLinks({ lines }) {
     }
   }
   return problems;
+}
+
+// Footnote definitions ([^label]: text) and references ([^label]) outside
+// code, with labels matched without regard to case, like the editor does.
+const FOOTNOTE_DEFINITION = /^ {0,3}\[\^([^\]\s]+)\]:/;
+
+function collectFootnotes(lines) {
+  const definitions = new Map();
+  const references = [];
+  for (const { info, text } of inlineLines(lines)) {
+    const definition = FOOTNOTE_DEFINITION.exec(text);
+    const key = definition ? definition[1].toLowerCase() : null;
+    if (definition && !definitions.has(key)) {
+      definitions.set(key, { line: info.index, from: text.indexOf("["), to: definition[0].length - 1 });
+    }
+    const start = definition ? definition[0].length : 0;
+    for (const match of text.slice(start).matchAll(/\[\^([^\]\s]+)\]/g)) {
+      references.push({
+        key: match[1].toLowerCase(),
+        label: match[1],
+        line: info.index,
+        from: start + match.index,
+        to: start + match.index + match[0].length,
+      });
+    }
+  }
+  return { definitions, references };
+}
+
+function checkUndefinedFootnotes({ lines }) {
+  const { definitions, references } = collectFootnotes(lines);
+  return references
+    .filter((reference) => !definitions.has(reference.key))
+    .map((reference) => ({
+      line: reference.line,
+      from: reference.from,
+      to: reference.to,
+      message: `Footnote [^${reference.label}] has no definition.`,
+    }));
+}
+
+function checkUnusedFootnotes({ lines }) {
+  const { definitions, references } = collectFootnotes(lines);
+  const used = new Set(references.map((reference) => reference.key));
+  return [...definitions]
+    .filter(([key]) => !used.has(key))
+    .map(([key, definition]) => ({
+      line: definition.line,
+      from: definition.from,
+      to: definition.to,
+      message: `Footnote [^${key}] is never referenced.`,
+    }));
 }
 
 function checkReversedLinks({ lines }) {

@@ -284,6 +284,34 @@ describe("suppression comments", () => {
   });
 });
 
+describe("footnote rules", () => {
+  const text = [
+    "Text[^1], again[^1], and[^Missing].",
+    "",
+    "```",
+    "[^code]",
+    "```",
+    "",
+    "[^1]: used",
+    "[^missing]: case does not matter",
+    "[^spare]: never used",
+    "",
+  ].join("\n");
+
+  it("reports references without a definition", () => {
+    expect(summarize(lintWith("no-undefined-footnotes", "See[^x] and `[^y]`.\n"))).toEqual([
+      "1:no-undefined-footnotes",
+    ]);
+    expect(lintWith("no-undefined-footnotes", text)).toEqual([]);
+  });
+
+  it("reports definitions nothing refers to", () => {
+    const problems = lintWith("no-unused-footnotes", text);
+    expect(summarize(problems)).toEqual(["9:no-unused-footnotes"]);
+    expect(problems[0]).toMatchObject({ severity: "info", from: 0, to: 8 });
+  });
+});
+
 describe("lintRules", () => {
   it("has unique rule names", () => {
     const names = lintRules.map((rule) => rule.name);

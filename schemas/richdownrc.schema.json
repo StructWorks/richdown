@@ -996,6 +996,74 @@
                     }
                   ]
                 },
+                "no-undefined-footnotes": {
+                  "description": "Footnote references ([^1]) should have a definition ([^1]: text). Default: warning.",
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "enum": [
+                        "error",
+                        "warning",
+                        "info",
+                        "hint",
+                        "off"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "severity": {
+                          "enum": [
+                            "error",
+                            "warning",
+                            "info",
+                            "hint"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "no-unused-footnotes": {
+                  "description": "Footnote definitions should be referenced somewhere in the document. Default: info.",
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "enum": [
+                        "error",
+                        "warning",
+                        "info",
+                        "hint",
+                        "off"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "severity": {
+                          "enum": [
+                            "error",
+                            "warning",
+                            "info",
+                            "hint"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
                 "no-reversed-links": {
                   "description": "Links should be written [text](url), not (text)[url]. Default: warning.",
                   "anyOf": [
