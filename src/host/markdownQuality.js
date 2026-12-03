@@ -167,12 +167,15 @@ function createMarkdownQuality(
       return {};
     }
     const local = uri.scheme === "file";
+    // In a workspace the user has not trusted, references are not looked up
+    // on disk at all.
+    const checkFiles = local && vscode.workspace.isTrusted !== false;
     const folder = vscode.workspace.getWorkspaceFolder(uri);
     return {
       filePath: local ? uri.fsPath : uri.path,
       workspaceRoot: folder ? (local ? folder.uri.fsPath : folder.uri.path) : undefined,
-      homeDir: local ? homeDir : undefined,
-      fileExists: local ? fileExists : undefined,
+      homeDir: checkFiles ? homeDir : undefined,
+      fileExists: checkFiles ? fileExists : undefined,
     };
   }
 

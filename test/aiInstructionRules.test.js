@@ -89,6 +89,11 @@ describe("AI instruction file targeting", () => {
   it("matches custom names and globs, ignoring case and a leading ./", () => {
     expect(matchesAiInstructionFile("/work/docs/agents/a.md", ["docs/agents/*.md"])).toBe(true);
     expect(matchesAiInstructionFile("/work/docs/agents/x/a.md", ["docs/agents/*.md"])).toBe(false);
+    // Patterns come from the repository: runs of ** are collapsed, and long or
+    // broken patterns match nothing instead of throwing.
+    expect(matchesAiInstructionFile("/work/a/b/c.md", ["**/**/**/**/**/**/**/**/c.md"])).toBe(true);
+    expect(matchesAiInstructionFile("/work/a.md", ["{a,b.md"])).toBe(false);
+    expect(matchesAiInstructionFile("/work/a.md", [`${"a*".repeat(200)}.md`])).toBe(false);
     expect(matchesAiInstructionFile("/work/docs/agents/x/a.md", ["./docs/**/*.md"])).toBe(true);
     expect(matchesAiInstructionFile("/work/Prompt.MD", ["prompt.md"])).toBe(true);
     expect(matchesAiInstructionFile("/work/a+b.md", ["a+b.md"])).toBe(true);
@@ -200,14 +205,46 @@ describe("ai-broken-reference", () => {
   });
 
   it("treats paths with an extension, several folders, or ./ as imports", () => {
-    const text = "@notes.txt @docs/guides/setup @../outside.md @/abs/file.md @nested/dir/\n";
+    const text = "@notes.txt @docs/guides/setup @./local.md @nested/dir/\n";
     expect(messages(check(text))).toEqual([
       'Imported file "@notes.txt" does not exist.',
       'Imported file "@docs/guides/setup" does not exist.',
-      'Imported file "@../outside.md" does not exist.',
-      'Imported file "@/abs/file.md" does not exist.',
+      'Imported file "@./local.md" does not exist.',
       'Imported file "@nested/dir/" does not exist.',
     ]);
+  });
+
+  it("only looks up paths in the document's folder, the workspace or the home folder", () => {
+    const looked = [];
+    const fileExists = (filePath) => {
+      looked.push(filePath);
+      return false;
+    };
+    const text = [
+      "@../outside.md @/abs/file.md @//server/share/x.md",
+      "[a](../../etc/passwd) [b](//server/share/y.md) `../shared/config.json`",
+      "@~/notes.md [c](docs/in.md)",
+      "",
+    ].join("\n");
+    const diagnostics = check(text, { fileExists, homeDir: "/home/me" });
+    expect(messages(diagnostics)).toEqual([
+      'Imported file "@~/notes.md" does not exist.',
+      'Linked file "docs/in.md" does not exist.',
+    ]);
+    expect(looked).toEqual(["/home/me/notes.md", "/work/docs/in.md"]);
+  });
+
+  it("looks up a network path only for a document on that share", () => {
+    const looked = [];
+    check("[a](sub/x.md)\n", {
+      filePath: "//server/share/CLAUDE.md",
+      workspaceRoot: "//server/share",
+      fileExists: (filePath) => {
+        looked.push(filePath);
+        return false;
+      },
+    });
+    expect(looked).toEqual(["//server/share/sub/x.md"]);
   });
 
   it("resolves ~/ imports in the home folder, and skips them without one", () => {
@@ -267,7 +304,10 @@ describe("ai-broken-reference", () => {
   });
 
   it("resolves root links against the workspace only when there is one", () => {
-    expect(check("[Readme](/README.md)\n", { workspaceRoot: undefined })).toHaveLength(1);
+    // Without a workspace "/README.md" is outside every folder the rule reads.
+    expect(check("[Readme](/README.md)\n", { workspaceRoot: undefined })).toHaveLength(0);
+    expect(check("[Readme](/README.md)\n")).toHaveLength(0);
+    expect(check("[Gone](/MISSING.md)\n")).toHaveLength(1);
   });
 
   it("reports code spans that clearly name a relative file", () => {
@@ -276,7 +316,7 @@ describe("ai-broken-reference", () => {
       "Also `.github/workflows/ci.yml` and `../shared/config.json`.",
       "",
     ].join("\n");
-    const diagnostics = check(text);
+    const diagnostics = check(text, { filePath: "/work/docs/CLAUDE.md" });
     expect(messages(diagnostics)).toEqual([
       'File "src/missing.js" does not exist.',
       'File ".github/workflows/ci.yml" does not exist.',

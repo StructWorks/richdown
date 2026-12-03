@@ -109,12 +109,26 @@ function parentPath(filePath) {
   return joinPath(filePath, "..");
 }
 
+const MAX_GLOB_LENGTH = 256;
+const NEVER_MATCHES = /(?!)/;
+
 function globToRegExp(pattern) {
   const key = String(pattern);
   if (globCache.has(key)) {
     return globCache.get(key);
   }
-  const glob = toSlashes(key).replace(/^\.\//, "").replace(/^\/+/, "");
+  // Patterns come from .richdownrc.json in the repository. Runs of "**/" and
+  // "*" are collapsed and long patterns refused, so a pattern cannot build an
+  // expression that backtracks for long.
+  const glob = toSlashes(key)
+    .replace(/^\.\//, "")
+    .replace(/^\/+/, "")
+    .replace(/(?:\*\*\/)+/g, "**/")
+    .replace(/\*{3,}/g, "**");
+  if (glob.length > MAX_GLOB_LENGTH) {
+    globCache.set(key, NEVER_MATCHES);
+    return NEVER_MATCHES;
+  }
   let source = "";
   let inBraces = false;
   for (let index = 0; index < glob.length; index += 1) {
@@ -139,7 +153,13 @@ function globToRegExp(pattern) {
       source += character.replace(/[.+^$|()[\]\\]/g, "\\$&");
     }
   }
-  const expression = new RegExp(`(?:^|/)${source}$`, "i");
+  let expression;
+  try {
+    expression = new RegExp(`(?:^|/)${source}$`, "i");
+  } catch (error) {
+    // An unbalanced pattern such as "{a,b" matches nothing.
+    expression = NEVER_MATCHES;
+  }
   globCache.set(key, expression);
   return expression;
 }
@@ -413,13 +433,31 @@ function looksLikeRelativeFilePath(reference) {
 }
 
 function reportIfMissing(problems, file, { line, from, to, candidates, message }) {
-  if (!candidates || candidates.length === 0) {
+  // Only places the document may point to are looked up: its folder, the
+  // workspace and the home folder. Asking about any path a document names
+  // would let a repository make the editor touch other places, such as a
+  // network share (\\server\share), on open.
+  const checkable = (candidates ?? []).filter((candidate) => isCheckablePath(candidate, file));
+  if (checkable.length === 0) {
     return;
   }
-  if (candidates.some((candidate) => safeExists(file.fileExists, candidate))) {
+  if (checkable.some((candidate) => safeExists(file.fileExists, candidate))) {
     return;
   }
   problems.push({ line, from, to, message });
+}
+
+function isCheckablePath(candidate, file) {
+  const roots = [file.directory, file.workspaceRoot, file.homeDir].filter(Boolean);
+  return roots.some((root) => {
+    // A network root is only allowed when the document itself lives there.
+    if (/^\/\//.test(candidate) && !/^\/\//.test(root)) {
+      return false;
+    }
+    const base = root.endsWith("/") ? root : `${root}/`;
+    const folded = (value) => (/^[A-Za-z]:\//.test(value) ? value.toLowerCase() : value);
+    return folded(candidate) === folded(root) || folded(candidate).startsWith(folded(base));
+  });
 }
 
 function safeExists(fileExists, candidate) {
