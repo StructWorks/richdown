@@ -49,11 +49,12 @@ describe("rich diff webview", () => {
     filePath: "docs/notes.md",
   };
 
-  async function boot(diff = DIFF, settings = { richTheme: "midnight" }) {
+  async function boot(diff = DIFF, settings = { richTheme: "midnight" }, uiStrings = null) {
     document.body.innerHTML = `
       <div id="diff"></div>
       ${jsonScript("initial-diff", diff)}
       ${jsonScript("initial-settings", settings)}
+      ${uiStrings ? jsonScript("initial-ui-strings", uiStrings) : ""}
     `;
     await import("../src/richDiff.js");
     return document.querySelector("#diff");
@@ -93,6 +94,18 @@ describe("rich diff webview", () => {
   it("applies the theme from the host settings", async () => {
     await boot();
     expect(document.documentElement.dataset.richTheme).toBe("midnight");
+  });
+
+  it("labels the copy buttons with the host's UI strings", async () => {
+    const code = "# Title\n\n```js\nconst a = 1;\n```\n";
+    const root = await boot({ ...DIFF, leftText: code, rightText: `${code}more\n` }, undefined, {
+      "code.copy": "コピー",
+      "code.copied": "コピーしました",
+    });
+    const button = root.querySelector(".rdiff-copy");
+    expect(button.textContent).toBe("コピー");
+    button.click();
+    expect(button.textContent).toBe("コピーしました");
   });
 
   it("shows equal rows and a zero summary when both sides match", async () => {
@@ -501,9 +514,11 @@ describe("rich editor webview", () => {
     imageMap = {},
     mermaidScriptUri = "",
     reveal = null,
+    uiStrings = null,
   } = {}) {
     document.body.innerHTML = `
       <div id="editor"></div>
+      ${uiStrings ? jsonScript("initial-ui-strings", uiStrings) : ""}
       ${jsonScript("initial-reveal", reveal)}
       ${jsonScript("initial-document", text)}
       ${jsonScript("initial-settings", settings)}
@@ -528,6 +543,19 @@ describe("rich editor webview", () => {
 
     expect(document.documentElement.dataset.richTheme).toBe("midnight");
     expect(document.documentElement.dataset.previewWidth).toBe("wide");
+  });
+
+  it("labels its own controls with the host's UI strings", async () => {
+    const root = await boot({
+      text: "intro\n\n```js\nconst a = 1;\n```\n",
+      uiStrings: { "code.copy": "コピー" },
+    });
+    expect(root.querySelector(".cm-code-copy-button")?.textContent).toBe("コピー");
+  });
+
+  it("keeps its English labels when the host sends none", async () => {
+    const root = await boot({ text: "intro\n\n```js\nconst a = 1;\n```\n" });
+    expect(root.querySelector(".cm-code-copy-button")?.textContent).toBe("Copy");
   });
 
   it("renders the settings menu and the outline", async () => {

@@ -8,6 +8,7 @@ import {
   escapeMarkdownTableCellPipes,
   unescapeMarkdownTableCellPipes,
 } from "../../../markdown/tableCells.js";
+import { t } from "../i18n/uiStrings.js";
 
 let tableContextMenu = null;
 let tableContextMenuAnchor = null;
@@ -18,6 +19,19 @@ let tableContextMenuOnDismiss = null;
 function stopInteractiveEvent(event) {
   event.preventDefault();
   event.stopPropagation();
+}
+
+// "+ Row" and "+ Column": the label comes from the host's UI strings, so it
+// is set as text rather than markup.
+function createTableActionContent(label) {
+  const icon = document.createElement("span");
+  icon.className = "cm-rich-table-action-icon";
+  icon.textContent = "+";
+  const text = document.createElement("span");
+  text.textContent = label;
+  const fragment = document.createDocumentFragment();
+  fragment.append(icon, text);
+  return fragment;
 }
 
 function showTableContextMenu({
@@ -57,23 +71,23 @@ function showTableContextMenu({
     menu.appendChild(item);
   };
 
-  addItem("Add column left", "add-column-left");
-  addItem("Add column right", "add-column-right");
-  addItem("Delete column", "delete-column", columnCount <= 1);
+  addItem(t("table.addColumnLeft"), "add-column-left");
+  addItem(t("table.addColumnRight"), "add-column-right");
+  addItem(t("table.deleteColumn"), "delete-column", columnCount <= 1);
 
   if (rowIndex > 0) {
     const divider = document.createElement("div");
     divider.className = "cm-table-context-menu-divider";
     menu.appendChild(divider);
-    addItem("Add row above", "add-row-above");
-    addItem("Add row below", "add-row-below");
-    addItem("Delete row", "delete-row");
+    addItem(t("table.addRowAbove"), "add-row-above");
+    addItem(t("table.addRowBelow"), "add-row-below");
+    addItem(t("table.deleteRow"), "delete-row");
   }
 
   const sourceDivider = document.createElement("div");
   sourceDivider.className = "cm-table-context-menu-divider";
   menu.appendChild(sourceDivider);
-  addItem("Edit as Markdown", "edit-source");
+  addItem(t("table.editAsMarkdown"), "edit-source");
 
   document.body.appendChild(menu);
   tableContextMenu = menu;
@@ -435,10 +449,10 @@ export function createTablePreviewWidgetClass({
       wrapper.classList.toggle("is-read-only", readOnly);
       wrapper.setAttribute(
         "aria-label",
-        readOnly ? "Markdown table" : "Editable Markdown table",
+        readOnly ? t("table.label") : t("table.editableLabel"),
       );
       if (!readOnly) {
-        wrapper.title = "Edit table cells";
+        wrapper.title = t("table.editCells");
       }
   
       const scroll = document.createElement("div");
@@ -476,15 +490,14 @@ export function createTablePreviewWidgetClass({
 
         const toolbarHint = document.createElement("span");
         toolbarHint.className = "cm-rich-table-toolbar-hint";
-        toolbarHint.textContent = "Enter: edit · Arrow keys: move · Shift+F10: actions";
+        toolbarHint.textContent = t("table.hint");
         toolbar.appendChild(toolbarHint);
 
         const addRowButton = document.createElement("button");
         addRowButton.type = "button";
         addRowButton.className = "cm-rich-table-action";
-        addRowButton.title = "Add row";
-        addRowButton.innerHTML =
-          '<span class="cm-rich-table-action-icon">+</span><span>Row</span>';
+        addRowButton.title = t("table.addRow");
+        addRowButton.append(createTableActionContent(t("table.row")));
         addRowButton.addEventListener("mousedown", (event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -500,9 +513,8 @@ export function createTablePreviewWidgetClass({
         const addColumnButton = document.createElement("button");
         addColumnButton.type = "button";
         addColumnButton.className = "cm-rich-table-action";
-        addColumnButton.title = "Add column";
-        addColumnButton.innerHTML =
-          '<span class="cm-rich-table-action-icon">+</span><span>Column</span>';
+        addColumnButton.title = t("table.addColumn");
+        addColumnButton.append(createTableActionContent(t("table.column")));
         addColumnButton.addEventListener("mousedown", stopInteractiveEvent);
         addColumnButton.addEventListener("click", (event) => {
           stopInteractiveEvent(event);

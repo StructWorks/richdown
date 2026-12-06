@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { createRequire } from "node:module";
+import { EditorState } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -9,6 +11,7 @@ import {
   getPreviewWidthOptions,
   getThemeOptions,
 } from "../src/rich-editor/presentation/settings/themeController.js";
+import { createEditorThemeExtension } from "../src/rich-editor/presentation/styles/editorTheme.js";
 
 const require = createRequire(import.meta.url);
 const packageJson = require("../package.json");
@@ -121,5 +124,30 @@ describe("settings menu options", () => {
         expect(option.label).toBeTruthy();
       }
     }
+  });
+});
+
+describe("editor panels", () => {
+  // CodeMirror's base theme paints panels light (#f5f5f5) unless the theme is
+  // registered as dark, which left Vim's "-- NORMAL --" line white on dark
+  // themes.
+  function panelRules() {
+    const view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({ extensions: [createEditorThemeExtension()] }),
+    });
+    const css = [...document.querySelectorAll("style")].map((style) => style.textContent).join("\n");
+    view.destroy();
+    return css;
+  }
+
+  it("take the theme's background and border", () => {
+    const css = panelRules();
+    expect(css).toMatch(/\.cm-panels\s*\{[^}]*background-color:\s*var\(--rip-panel, var\(--rip-bg\)\)/);
+    expect(css).toMatch(/\.cm-panels\.cm-panels-bottom\s*\{[^}]*border-top:\s*1px solid var\(--rip-border\)/);
+  });
+
+  it("leave the floating find widget's row transparent", () => {
+    expect(panelRules()).toMatch(/\.cm-panels\.cm-panels-top\s*\{[^}]*background-color:\s*transparent/);
   });
 });

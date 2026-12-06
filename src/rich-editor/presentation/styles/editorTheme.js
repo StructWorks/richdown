@@ -81,9 +81,15 @@ export function createEditorThemeExtension() {
   ".cm-activeLine": {
     backgroundColor: "var(--rip-hover)",
   },
+  // CodeMirror's own panel colors are light unless the theme is registered
+  // as dark, so panels (such as Vim's "-- NORMAL --" line) take the theme's.
   ".cm-panels": {
     color: "var(--rip-fg)",
+    backgroundColor: "var(--rip-panel, var(--rip-bg))",
     fontFamily: "var(--vscode-font-family)",
+  },
+  ".cm-panels.cm-panels-bottom": {
+    borderTop: "1px solid var(--rip-border)",
   },
   // The find widget floats over the top right of the document like VS Code's
   // instead of pushing the text down as a full-width bar.

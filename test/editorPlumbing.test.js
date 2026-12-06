@@ -447,6 +447,53 @@ describe("findLinkAtClick", () => {
     expect(clickAt(view, doc.indexOf("docs")).href).toBe("notes.md");
   });
 
+  describe("a link wrapped onto two rows", () => {
+    // "see [a long link label](notes.md)" wraps before "link": row one holds
+    // columns 0-11 and row two the rest, ten pixels per character.
+    const doc = ["see [a long link label](notes.md)", "", "other"].join("\n");
+    const wrapAt = doc.indexOf("link");
+    const labelFrom = doc.indexOf("a long");
+    const labelTo = doc.indexOf("](");
+
+    function wrappedView(position) {
+      const view = mountView(doc, [], { attach: false });
+      view.dispatch({ selection: { anchor: doc.length } });
+      view.posAtCoords = () => position;
+      view.coordsAtPos = (pos, side = 1) => {
+        const firstRow = pos < wrapAt || (pos === wrapAt && side < 0);
+        return firstRow
+          ? { left: pos * 10, right: pos * 10 + 10, top: 0, bottom: 10 }
+          : { left: (pos - wrapAt) * 10, right: (pos - wrapAt) * 10 + 10, top: 10, bottom: 20 };
+      };
+      return view;
+    }
+
+    function clickRow(view, x, row) {
+      return findLinkAtClick(view, {
+        clientX: x,
+        clientY: row === 1 ? 5 : 15,
+        target: document.createElement("span"),
+      });
+    }
+
+    it("opens from the first row, right of where the link ends", () => {
+      const position = wrapAt - 1;
+      expect(clickRow(wrappedView(position), position * 10, 1)?.href).toBe("notes.md");
+    });
+
+    it("opens from the second row, left of where the link ends", () => {
+      const position = doc.indexOf("link") + 1;
+      expect(clickRow(wrappedView(position), (position - wrapAt) * 10, 2)?.href).toBe("notes.md");
+    });
+
+    it("does not open from beside the link on either row", () => {
+      // Before the label on the first row, and past its end on the second,
+      // where the nearest position is still the label's edge.
+      expect(clickRow(wrappedView(labelFrom), labelFrom * 10 - 30, 1)).toBeNull();
+      expect(clickRow(wrappedView(labelTo), (labelTo - wrapAt) * 10 + 40, 2)).toBeNull();
+    });
+  });
+
   it("finds a link that has a title", () => {
     const doc = 'jump to [setup](#setup "Setup section") now';
     const position = doc.indexOf("setup");

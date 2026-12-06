@@ -35,6 +35,7 @@ export function createVsCodeEditorHost() {
       imageMap: readJsonScript("initial-image-map", {}),
       reveal: readJsonScript("initial-reveal", null),
       capabilities: readJsonScript("initial-capabilities", {}),
+      uiStrings: readJsonScript("initial-ui-strings", {}),
     },
     postMessage: (message) => port.postMessage(message),
     onMessage(handler) {

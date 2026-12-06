@@ -1740,6 +1740,67 @@
     return { load, render };
   }
 
+  // src/rich-editor/presentation/i18n/uiStrings.js
+  var defaultUiStrings = Object.freeze({
+    "code.copy": "Copy",
+    "code.copied": "Copied",
+    "code.copyTitle": "Copy code",
+    "image.notFound": "Image not found: {src}",
+    "mermaid.zoomOut": "Zoom out",
+    "mermaid.zoomIn": "Zoom in",
+    "mermaid.fit": "Fit",
+    "mermaid.fitTitle": "Fit diagram",
+    "mermaid.open": "Open diagram",
+    "mermaid.edit": "Edit diagram",
+    "mermaid.modalTitle": "Mermaid diagram",
+    "mermaid.moveLeft": "Move left",
+    "mermaid.moveUp": "Move up",
+    "mermaid.moveDown": "Move down",
+    "mermaid.moveRight": "Move right",
+    "mermaid.close": "Close",
+    "table.label": "Markdown table",
+    "table.editableLabel": "Editable Markdown table",
+    "table.editCells": "Edit table cells",
+    "table.hint": "Enter: edit \xB7 Arrow keys: move \xB7 Shift+F10: actions",
+    "table.addRow": "Add row",
+    "table.row": "Row",
+    "table.addColumn": "Add column",
+    "table.column": "Column",
+    "table.addColumnLeft": "Add column left",
+    "table.addColumnRight": "Add column right",
+    "table.deleteColumn": "Delete column",
+    "table.addRowAbove": "Add row above",
+    "table.addRowBelow": "Add row below",
+    "table.deleteRow": "Delete row",
+    "table.editAsMarkdown": "Edit as Markdown",
+    "attachment.saving": "Saving {name}\u2026",
+    "attachment.savingUnnamed": "Saving image\u2026",
+    "attachment.tooLarge": "{name} is larger than {size} MB.",
+    "attachment.tooLargeUnnamed": "The image is larger than {size} MB.",
+    "attachment.readFailed": "The image could not be read.",
+    "attachment.timedOut": "Saving the image timed out.",
+    "attachment.saveFailed": "The image could not be saved."
+  });
+  var uiStrings = defaultUiStrings;
+  function setUiStrings(strings) {
+    const next = { ...defaultUiStrings };
+    if (strings && typeof strings === "object") {
+      for (const [key, value] of Object.entries(strings)) {
+        if (Object.hasOwn(defaultUiStrings, key) && typeof value === "string" && value) {
+          next[key] = value;
+        }
+      }
+    }
+    uiStrings = Object.freeze(next);
+  }
+  function t(key, params = {}) {
+    const template = uiStrings[key] ?? key;
+    return template.replace(
+      /\{(\w+)\}/g,
+      (placeholder, name) => Object.hasOwn(params, name) ? String(params[name]) : placeholder
+    );
+  }
+
   // node_modules/highlight.js/es/languages/bash.js
   function bash(hljs) {
     const regex = hljs.regex;
@@ -22393,7 +22454,7 @@
       <div class="rdiff-code-fence">
         <span>${escapeHtml(text.trim())}</span>
         ${label ? `<span class="rdiff-code-lang">${escapeHtml(label)}</span>` : ""}
-        ${meta.role === "open" && meta.code ? `<button type="button" class="rdiff-copy" data-copy-id="${copyId}">Copy</button>` : ""}
+        ${meta.role === "open" && meta.code ? `<button type="button" class="rdiff-copy" data-copy-id="${copyId}">${escapeHtml(t("code.copy"))}</button>` : ""}
       </div>
     `;
     }
@@ -23524,6 +23585,7 @@
   var initialSettings = JSON.parse(
     document.querySelector("#initial-settings").textContent
   );
+  setUiStrings(readJsonScript("initial-ui-strings", {}));
   var mathRenderer = createMathRenderer({
     katexScriptUri: readJsonScript("katex-script-uri", "")
   });
@@ -23615,9 +23677,9 @@
       const text = copyPayloads.get(copyButton.dataset.copyId);
       if (typeof text === "string") {
         vscode.postMessage({ type: "copyText", text });
-        copyButton.textContent = "Copied";
+        copyButton.textContent = t("code.copied");
         window.setTimeout(() => {
-          copyButton.textContent = "Copy";
+          copyButton.textContent = t("code.copy");
         }, 900);
       }
       return;

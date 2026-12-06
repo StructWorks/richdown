@@ -145,6 +145,33 @@ describe("wikilinks in the rich editor", () => {
     expect(marks.some((entry) => entry.className.includes("cm-wikilink") && textOf(entry) === "code")).toBe(false);
   });
 
+  it("keeps wikilinks link-colored, while undefined [brackets] stay text", () => {
+    const doc = ["intro", "", "[[note]] [[note|alias]] [[note#Heading]] and [plain]", ""].join("\n");
+    harness = createPreviewHarness({ doc, selection: { anchor: 0 } });
+    const textOf = (entry) => harness.text().slice(entry.from, entry.to);
+    const marks = harness.entries().filter((entry) => entry.className);
+    // The parser reads the "[note]" inside "[[note]]" as a link too; marking
+    // it as literal brackets would paint the wikilink in the text color.
+    expect(
+      marks.filter((entry) => entry.className.includes("cm-literal-brackets")).map(textOf),
+    ).toEqual(["[plain]"]);
+    expect(
+      marks.filter((entry) => entry.className.includes("cm-wikilink")).map(textOf),
+    ).toEqual(["note", "alias", "note#Heading"]);
+  });
+
+  it("draws an image embed on the caret's line as a wikilink", () => {
+    const doc = "see ![[image.png]] here";
+    harness = createPreviewHarness({ doc, selection: { anchor: 1 } });
+    const textOf = (entry) => harness.text().slice(entry.from, entry.to);
+    const marks = harness.entries().filter((entry) => entry.className);
+    expect(harness.widget("ImagePreviewWidget")).toBeFalsy();
+    expect(marks.some((entry) => entry.className.includes("cm-literal-brackets"))).toBe(false);
+    expect(
+      marks.filter((entry) => entry.className.includes("cm-wikilink")).map(textOf),
+    ).toEqual(["image.png"]);
+  });
+
   it("draws image embeds at their width, resolved by name", () => {
     harness = createPreviewHarness({ doc: DOC, selection: { anchor: 0 } });
     const image = harness.widget("ImagePreviewWidget");

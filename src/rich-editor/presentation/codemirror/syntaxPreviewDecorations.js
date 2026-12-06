@@ -680,6 +680,8 @@ export function createSyntaxPreviewDecorations({
     // reads as links that are not inline links (see below).
     const referenceRanges = [];
     const bracketLinkRanges = [];
+    // "[[note]]" holds "[note]", which the parser also reads as a link.
+    const wikilinkRanges = [];
     const previewedBlockRanges = getPreviewedBlockRanges(view.state);
   
     for (const range of view.visibleRanges) {
@@ -734,7 +736,7 @@ export function createSyntaxPreviewDecorations({
           }
         }
   
-        addWikilinkDecorations(view.state, line, lineFocused, ranges, imageRanges);
+        addWikilinkDecorations(view.state, line, lineFocused, ranges, imageRanges, wikilinkRanges);
         addReferenceDecorations(view.state, line, lineFocused, ranges, referenceRanges);
         addObsidianDecorations(view.state, line, ranges);
         addInlineMathDecorations(view.state, line, lineFocused, ranges);
@@ -768,7 +770,8 @@ export function createSyntaxPreviewDecorations({
               // brackets read as text.
               if (
                 nodeName === "Link" &&
-                !rangeIntersectsRanges(node.from, node.to, referenceRanges)
+                !rangeIntersectsRanges(node.from, node.to, referenceRanges) &&
+                !rangeIntersectsRanges(node.from, node.to, wikilinkRanges)
               ) {
                 ranges.push({ from: node.from, to: node.to, decoration: literalBracketsMark });
               }
@@ -849,27 +852,28 @@ export function createSyntaxPreviewDecorations({
   // Wikilinks show their label as a link and hide the brackets (and the name
   // before an alias) like other Markdown markers; image embeds are replaced
   // by the image when the caret is elsewhere.
-  function addWikilinkDecorations(state, line, lineFocused, ranges, imageRanges) {
+  function addWikilinkDecorations(state, line, lineFocused, ranges, imageRanges, wikilinkRanges) {
     for (const link of findWikilinks(line.text)) {
       const from = line.from + link.from;
       const to = line.from + link.to;
       if (isInsideCode(state, from)) {
         continue;
       }
-      if (link.embed && isImageTarget(link.target)) {
-        if (!lineFocused) {
-          imageRanges.push({ from, to });
-          ranges.push({
-            from,
-            to,
-            decoration: Decoration.replace({
-              widget: new ImagePreviewWidget(link.target, link.alias, from, {
-                wikilink: true,
-                width: link.width,
-              }),
+      wikilinkRanges.push({ from, to });
+      // On the caret's line an image embed shows its source, drawn like
+      // any other wikilink.
+      if (link.embed && isImageTarget(link.target) && !lineFocused) {
+        imageRanges.push({ from, to });
+        ranges.push({
+          from,
+          to,
+          decoration: Decoration.replace({
+            widget: new ImagePreviewWidget(link.target, link.alias, from, {
+              wikilink: true,
+              width: link.width,
             }),
-          });
-        }
+          }),
+        });
         continue;
       }
       const embedWidget = link.embed && !lineFocused ? createNoteEmbedWidget(link, state) : null;

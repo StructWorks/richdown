@@ -38,6 +38,7 @@ import {
   MermaidViewportController,
   stopInteractiveEvent,
 } from "./mermaidRenderer.js";
+import { t } from "../i18n/uiStrings.js";
 
 const RENDER_DELAY = 220;
 const SELECTED_CLASS = "is-rd-selected";
@@ -185,9 +186,9 @@ export function createMermaidEditorSurface({
   const viewTools = document.createElement("div");
   viewTools.className = "cm-mermaid-surface-group is-view";
   viewTools.append(
-    createButton("-", "Zoom out", () => zoom(0.82)),
-    createButton("+", "Zoom in", () => zoom(1.22)),
-    createButton("Fit", "Fit diagram", () => {
+    createButton("-", t("mermaid.zoomOut"), () => zoom(0.82)),
+    createButton("+", t("mermaid.zoomIn"), () => zoom(1.22)),
+    createButton(t("mermaid.fit"), t("mermaid.fitTitle"), () => {
       state.userZoomed = false;
       controller.fit();
     }),

@@ -11,6 +11,7 @@ import {
   MermaidViewportController,
   stopInteractiveEvent,
 } from "./mermaidRenderer.js";
+import { t } from "../i18n/uiStrings.js";
 
 export function createMermaidPreviewWidgetClass({
   renderer,
@@ -235,18 +236,18 @@ export function createMermaidPreviewWidgetClass({
     toolbar.addEventListener("click", stopInteractiveEvent);
   
     toolbar.appendChild(
-      createMermaidToolButton("-", "Zoom out", actions.onZoomOut),
+      createMermaidToolButton("-", t("mermaid.zoomOut"), actions.onZoomOut),
     );
     toolbar.appendChild(
-      createMermaidToolButton("+", "Zoom in", actions.onZoomIn),
+      createMermaidToolButton("+", t("mermaid.zoomIn"), actions.onZoomIn),
     );
-    toolbar.appendChild(createMermaidToolButton("Fit", "Fit diagram", actions.onFit));
+    toolbar.appendChild(createMermaidToolButton(t("mermaid.fit"), t("mermaid.fitTitle"), actions.onFit));
     toolbar.appendChild(
-      createMermaidToolButton("□", "Open diagram", actions.onOpen),
+      createMermaidToolButton("□", t("mermaid.open"), actions.onOpen),
     );
     if (actions.onEdit) {
       toolbar.appendChild(
-        createMermaidToolButton("✎", "Edit diagram", actions.onEdit),
+        createMermaidToolButton("✎", t("mermaid.edit"), actions.onEdit),
       );
     }
     return toolbar;
@@ -281,7 +282,7 @@ export function createMermaidPreviewWidgetClass({
   
     const title = document.createElement("div");
     title.className = "cm-mermaid-modal-title";
-    title.textContent = "Mermaid diagram";
+    title.textContent = t("mermaid.modalTitle");
   
     const controls = document.createElement("div");
     controls.className = "cm-mermaid-modal-controls";
@@ -299,14 +300,14 @@ export function createMermaidPreviewWidgetClass({
   
     const close = () => backdrop.remove();
     const buttons = [
-      ["-", "Zoom out", () => controller.zoomBy(0.82)],
-      ["+", "Zoom in", () => controller.zoomBy(1.22)],
-      ["Fit", "Fit diagram", () => controller.fit()],
-      ["←", "Move left", () => controller.panBy(-80, 0)],
-      ["↑", "Move up", () => controller.panBy(0, -80)],
-      ["↓", "Move down", () => controller.panBy(0, 80)],
-      ["→", "Move right", () => controller.panBy(80, 0)],
-      ["×", "Close", close],
+      ["-", t("mermaid.zoomOut"), () => controller.zoomBy(0.82)],
+      ["+", t("mermaid.zoomIn"), () => controller.zoomBy(1.22)],
+      [t("mermaid.fit"), t("mermaid.fitTitle"), () => controller.fit()],
+      ["←", t("mermaid.moveLeft"), () => controller.panBy(-80, 0)],
+      ["↑", t("mermaid.moveUp"), () => controller.panBy(0, -80)],
+      ["↓", t("mermaid.moveDown"), () => controller.panBy(0, 80)],
+      ["→", t("mermaid.moveRight"), () => controller.panBy(80, 0)],
+      ["×", t("mermaid.close"), close],
     ];
     for (const [label, buttonTitle, action] of buttons) {
       const button = document.createElement("button");
