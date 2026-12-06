@@ -2,6 +2,13 @@
 
 All notable changes to Richdown will be documented in this file.
 
+## 0.14.1 - 2026-12-06
+
+- Wikilinks are drawn as links again, in the link color with an underline. Since 0.14.0 the `[note]` inside `[[note]]` was taken for plain bracketed text, which painted the link in the text color. An image embed on the caret's line is drawn like any other wikilink (#58).
+- A link that wraps onto two lines opens from anywhere on its text, not only where the two lines overlap (#59).
+- Panels at the bottom of the editor, such as Vim's `-- NORMAL --` line in hosts that add Vim, take the theme's colors instead of a light background on dark themes (#61).
+- A host that embeds the rich editor can translate the labels it draws itself (Copy, Fit diagram, Image not found, the table tools and menu, and the image saving messages) by passing `uiStrings` with its initial state; the VS Code webview and Richdown Diff read them from an `initial-ui-strings` script. Labels a host leaves out stay in English (#60).
+
 ## 0.14.0 - 2026-12-03
 
 - Math is drawn with KaTeX the way GitHub writes it: inline `$...$` and `` $`...`$ ``, and `$$...$$` and ` ```math ` blocks, in the rich editor, tables, callouts, Richdown Diff, and HTML/PDF export. GitHub's rules decide what is math, so "$5 and $10" stays text, and code is never math. A formula KaTeX cannot read keeps its Markdown with a red underline and KaTeX's message on hover. The caret's line and the block the caret is in show the TeX. KaTeX (with its fonts) is a separate script loaded only for documents with math. Turn it off with `richdown.mathPreview` or **Math** in the settings menu (#38).

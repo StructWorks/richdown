@@ -5217,7 +5217,7 @@
       return this.range.to <= state.doc.length ? this : new _ScrollTarget(EditorSelection.cursor(state.doc.length), this.y, this.x, this.yMargin, this.xMargin, this.isSnapshot);
     }
   };
-  var scrollIntoView = /* @__PURE__ */ StateEffect.define({ map: (t2, ch2) => t2.map(ch2) });
+  var scrollIntoView = /* @__PURE__ */ StateEffect.define({ map: (t3, ch2) => t3.map(ch2) });
   var setEditContextFormatting = /* @__PURE__ */ StateEffect.define();
   function logException(state, exception, context) {
     let handler = state.facet(exceptionSink);
@@ -5641,9 +5641,9 @@
       return null;
     }
     get root() {
-      for (let t2 = this; t2; t2 = t2.parent)
-        if (t2 instanceof DocTile)
-          return t2;
+      for (let t3 = this; t3; t3 = t3.parent)
+        if (t3 instanceof DocTile)
+          return t3;
       return null;
     }
     static get(dom) {
@@ -6310,7 +6310,7 @@
         if (wrap.from < this.pos && last2 instanceof BlockWrapperTile && last2.wrapper.eq(wrap.wrapper)) {
           parent = last2;
         } else {
-          let tile = BlockWrapperTile.of(wrap.wrapper, (_a2 = this.cache.find(BlockWrapperTile, (t2) => t2.wrapper.eq(wrap.wrapper))) === null || _a2 === void 0 ? void 0 : _a2.dom);
+          let tile = BlockWrapperTile.of(wrap.wrapper, (_a2 = this.cache.find(BlockWrapperTile, (t3) => t3.wrapper.eq(wrap.wrapper))) === null || _a2 === void 0 ? void 0 : _a2.dom);
           parent.append(tile);
           parent = tile;
         }
@@ -12543,18 +12543,18 @@
       this.createTooltipView = createTooltipView;
       this.removeTooltipView = removeTooltipView;
       this.input = view2.state.facet(facet);
-      this.tooltips = this.input.filter((t2) => t2);
+      this.tooltips = this.input.filter((t3) => t3);
       let prev = null;
-      this.tooltipViews = this.tooltips.map((t2) => prev = createTooltipView(t2, prev));
+      this.tooltipViews = this.tooltips.map((t3) => prev = createTooltipView(t3, prev));
     }
     update(update, above) {
       var _a2;
       let input = update.state.facet(this.facet);
       let tooltips = input.filter((x) => x);
       if (input === this.input) {
-        for (let t2 of this.tooltipViews)
-          if (t2.update)
-            t2.update(update);
+        for (let t3 of this.tooltipViews)
+          if (t3.update)
+            t3.update(update);
         return false;
       }
       let tooltipViews = [], newAbove = above ? [] : null;
@@ -12579,10 +12579,10 @@
             tooltipView.update(update);
         }
       }
-      for (let t2 of this.tooltipViews)
-        if (tooltipViews.indexOf(t2) < 0) {
-          this.removeTooltipView(t2);
-          (_a2 = t2.destroy) === null || _a2 === void 0 ? void 0 : _a2.call(t2);
+      for (let t3 of this.tooltipViews)
+        if (tooltipViews.indexOf(t3) < 0) {
+          this.removeTooltipView(t3);
+          (_a2 = t3.destroy) === null || _a2 === void 0 ? void 0 : _a2.call(t3);
         }
       if (above) {
         newAbove.forEach((val, i2) => above[i2] = val);
@@ -12635,12 +12635,12 @@
       this.createContainer();
       this.measureReq = { read: this.readMeasure.bind(this), write: this.writeMeasure.bind(this), key: this };
       this.resizeObserver = typeof ResizeObserver == "function" ? new ResizeObserver(() => this.measureSoon()) : null;
-      this.manager = new TooltipViewManager(view2, showTooltip, (t2, p) => this.createTooltip(t2, p), (t2) => {
+      this.manager = new TooltipViewManager(view2, showTooltip, (t3, p) => this.createTooltip(t3, p), (t3) => {
         if (this.resizeObserver)
-          this.resizeObserver.unobserve(t2.dom);
-        t2.dom.remove();
+          this.resizeObserver.unobserve(t3.dom);
+        t3.dom.remove();
       });
-      this.above = this.manager.tooltips.map((t2) => !!t2.above);
+      this.above = this.manager.tooltips.map((t3) => !!t3.above);
       this.intersectionObserver = typeof IntersectionObserver == "function" ? new IntersectionObserver((entries) => {
         if (Date.now() > this.lastTransaction - 50 && entries.length > 0 && entries[entries.length - 1].intersectionRatio < 1)
           this.measureSoon();
@@ -12683,8 +12683,8 @@
       let newConfig = update.state.facet(tooltipConfig);
       if (newConfig.position != this.position && !this.madeAbsolute) {
         this.position = newConfig.position;
-        for (let t2 of this.manager.tooltipViews)
-          t2.dom.style.position = this.position;
+        for (let t3 of this.manager.tooltipViews)
+          t3.dom.style.position = this.position;
         shouldMeasure = true;
       }
       if (newConfig.parent != this.parent) {
@@ -12692,8 +12692,8 @@
           this.container.remove();
         this.parent = newConfig.parent;
         this.createContainer();
-        for (let t2 of this.manager.tooltipViews)
-          this.container.appendChild(t2.dom);
+        for (let t3 of this.manager.tooltipViews)
+          this.container.appendChild(t3.dom);
         shouldMeasure = true;
       } else if (this.parent && this.view.themeClasses != this.classes) {
         this.classes = this.container.className = this.view.themeClasses;
@@ -12766,9 +12766,9 @@
           bottom: visible.bottom - margins.bottom
         },
         parent: this.parent ? this.container.getBoundingClientRect() : this.view.dom.getBoundingClientRect(),
-        pos: this.manager.tooltips.map((t2, i2) => {
+        pos: this.manager.tooltips.map((t3, i2) => {
           let tv = this.manager.tooltipViews[i2];
-          return tv.getCoords ? tv.getCoords(t2.pos) : this.view.coordsAtPos(t2.pos);
+          return tv.getCoords ? tv.getCoords(t3.pos) : this.view.coordsAtPos(t3.pos);
         }),
         size: this.manager.tooltipViews.map(({ dom }) => dom.getBoundingClientRect()),
         space: this.view.state.facet(tooltipConfig).tooltipSpace(this.view),
@@ -12783,8 +12783,8 @@
       if (measured.makeAbsolute) {
         this.madeAbsolute = true;
         this.position = "absolute";
-        for (let t2 of this.manager.tooltipViews)
-          t2.dom.style.position = "absolute";
+        for (let t3 of this.manager.tooltipViews)
+          t3.dom.style.position = "absolute";
       }
       let { visible, space: space6, scaleX, scaleY } = measured;
       let others2 = [];
@@ -12943,7 +12943,7 @@
       this.mounted = false;
       this.dom = document.createElement("div");
       this.dom.classList.add("cm-tooltip-hover");
-      this.manager = new TooltipViewManager(view2, showHoverTooltip, (t2, p) => this.createHostedView(t2, p), (t2) => t2.dom.remove());
+      this.manager = new TooltipViewManager(view2, showHoverTooltip, (t3, p) => this.createHostedView(t3, p), (t3) => t3.dom.remove());
     }
     createHostedView(tooltip, prev) {
       let hostedView = tooltip.create(this.view);
@@ -12971,8 +12971,8 @@
     }
     destroy() {
       var _a2;
-      for (let t2 of this.manager.tooltipViews)
-        (_a2 = t2.destroy) === null || _a2 === void 0 ? void 0 : _a2.call(t2);
+      for (let t3 of this.manager.tooltipViews)
+        (_a2 = t3.destroy) === null || _a2 === void 0 ? void 0 : _a2.call(t3);
     }
     passProp(name2) {
       let value = void 0;
@@ -13005,14 +13005,14 @@
     if (tooltips.length === 0)
       return null;
     return {
-      pos: Math.min(...tooltips.map((t2) => t2.pos)),
-      end: Math.max(...tooltips.map((t2) => {
+      pos: Math.min(...tooltips.map((t3) => t3.pos)),
+      end: Math.max(...tooltips.map((t3) => {
         var _a2;
-        return (_a2 = t2.end) !== null && _a2 !== void 0 ? _a2 : t2.pos;
+        return (_a2 = t3.end) !== null && _a2 !== void 0 ? _a2 : t3.pos;
       })),
       create: HoverTooltipHost.create,
       above: tooltips[0].above,
-      arrow: tooltips.some((t2) => t2.arrow)
+      arrow: tooltips.some((t3) => t3.arrow)
     };
   });
   var hoverPlugin = /* @__PURE__ */ Facet.define();
@@ -13098,7 +13098,7 @@
     }
     get tooltip() {
       let plugin = this.view.plugin(tooltipPlugin);
-      let index = plugin ? plugin.manager.tooltips.findIndex((t2) => t2.create == HoverTooltipHost.create) : -1;
+      let index = plugin ? plugin.manager.tooltips.findIndex((t3) => t3.create == HoverTooltipHost.create) : -1;
       return index > -1 ? plugin.manager.tooltipViews[index] : null;
     }
     mousemove(event) {
@@ -16040,8 +16040,8 @@
       let tag2 = new _Tag(name2, [], null, []);
       tag2.set.push(tag2);
       if (parent)
-        for (let t2 of parent.set)
-          tag2.set.push(t2);
+        for (let t3 of parent.set)
+          tag2.set.push(t3);
       return tag2;
     }
     /**
@@ -16075,7 +16075,7 @@
     static get(base4, mods) {
       if (!mods.length)
         return base4;
-      let exists = mods[0].instances.find((t2) => t2.base == base4 && sameArray2(mods, t2.modified));
+      let exists = mods[0].instances.find((t3) => t3.base == base4 && sameArray2(mods, t3.modified));
       if (exists)
         return exists;
       let set = [], tag2 = new Tag(base4.name, set, base4, mods);
@@ -18399,7 +18399,7 @@
     }
     if (!tags$1.length)
       return 0;
-    let name2 = tagStr.replace(/ /g, "_"), key = name2 + " " + tags$1.map((t2) => t2.id);
+    let name2 = tagStr.replace(/ /g, "_"), key = name2 + " " + tags$1.map((t3) => t3.id);
     let known = byTag[key];
     if (known)
       return known.id;
@@ -18719,11 +18719,11 @@
   }
   function isAdjacent(a2, b) {
     let ranges = [], isAdjacent2 = false;
-    a2.iterChangedRanges((f, t2) => ranges.push(f, t2));
-    b.iterChangedRanges((_f2, _t, f, t2) => {
+    a2.iterChangedRanges((f, t3) => ranges.push(f, t3));
+    b.iterChangedRanges((_f2, _t, f, t3) => {
       for (let i2 = 0; i2 < ranges.length; ) {
         let from3 = ranges[i2++], to = ranges[i2++];
-        if (t2 >= from3 && f <= to)
+        if (t3 >= from3 && f <= to)
           isAdjacent2 = true;
       }
     });
@@ -22069,8 +22069,8 @@
       this.inlineNames = inlineNames;
       this.wrappers = wrappers;
       this.nodeTypes = /* @__PURE__ */ Object.create(null);
-      for (let t2 of nodeSet2.types)
-        this.nodeTypes[t2.name] = t2.id;
+      for (let t3 of nodeSet2.types)
+        this.nodeTypes[t3.name] = t3.id;
     }
     createParse(input, fragments, ranges) {
       let parse = new BlockContext(this, input, fragments, ranges);
@@ -22092,7 +22092,7 @@
         let nodeTypes2 = nodeSet2.types.slice(), styles;
         for (let s of config.defineNodes) {
           let { name: name2, block: block2, composite, style: style2 } = typeof s == "string" ? { name: s } : s;
-          if (nodeTypes2.some((t2) => t2.name == name2))
+          if (nodeTypes2.some((t3) => t3.name == name2))
             continue;
           if (composite)
             skipContextMarkup[nodeTypes2.length] = (bl, cx, line) => composite(cx, line, bl.value);
@@ -24808,9 +24808,9 @@
         copy.top = info;
       }
       if (config.tokenizers)
-        copy.tokenizers = this.tokenizers.map((t2) => {
-          let found = config.tokenizers.find((r2) => r2.from == t2);
-          return found ? found.to : t2;
+        copy.tokenizers = this.tokenizers.map((t3) => {
+          let found = config.tokenizers.find((r2) => r2.from == t3);
+          return found ? found.to : t3;
         });
       if (config.specializers) {
         copy.specializers = this.specializers.slice();
@@ -28433,7 +28433,8 @@
         gitDiffChanges: readJsonScript("initial-git-diff", []),
         imageMap: readJsonScript("initial-image-map", {}),
         reveal: readJsonScript("initial-reveal", null),
-        capabilities: readJsonScript("initial-capabilities", {})
+        capabilities: readJsonScript("initial-capabilities", {}),
+        uiStrings: readJsonScript("initial-ui-strings", {})
       },
       postMessage: (message) => port.postMessage(message),
       onMessage(handler) {
@@ -31328,8 +31329,8 @@
     return state.context = new Context4(indent4, col, type4, info, null, state.context);
   }
   function popContext(state) {
-    var t2 = state.context.type;
-    if (t2 == ")" || t2 == "]" || t2 == "}")
+    var t3 = state.context.type;
+    if (t3 == ")" || t3 == "]" || t3 == "}")
       state.indented = state.context.indented;
     return state.context = state.context.prev;
   }
@@ -35456,8 +35457,8 @@
     return state.context = new Context5(indent4, col, type4, null, state.context);
   }
   function popContext2(state) {
-    var t2 = state.context.type;
-    if (t2 == ")" || t2 == "]" || t2 == "}")
+    var t3 = state.context.type;
+    if (t3 == ")" || t3 == "]" || t3 == "}")
       state.indented = state.context.indented;
     return state.context = state.context.prev;
   }
@@ -36624,7 +36625,7 @@
     return type4 == "E" ? [] : stack;
   }
   function indenter(state, textAfter, cx) {
-    var t2;
+    var t3;
     var wordAfter = wordafter(textAfter);
     var currT = peekToken(state, 1);
     var prevT = peekToken(state, 2);
@@ -36638,17 +36639,17 @@
       return prevT.indent + cx.unit;
     } else if (wordAfter === "(" && currT.token === "fun") {
       return currT.column + 3;
-    } else if (wordAfter === "catch" && (t2 = getToken(state, ["try"]))) {
-      return t2.column;
+    } else if (wordAfter === "catch" && (t3 = getToken(state, ["try"]))) {
+      return t3.column;
     } else if (is_member(wordAfter, ["end", "after", "of"])) {
-      t2 = getToken(state, ["begin", "case", "fun", "if", "receive", "try"]);
-      return t2 ? t2.column : null;
+      t3 = getToken(state, ["begin", "case", "fun", "if", "receive", "try"]);
+      return t3 ? t3.column : null;
     } else if (is_member(wordAfter, closeParenWords)) {
-      t2 = getToken(state, openParenWords);
-      return t2 ? t2.column : null;
+      t3 = getToken(state, openParenWords);
+      return t3 ? t3.column : null;
     } else if (is_member(currT.token, [",", "|", "||"]) || is_member(wordAfter, [",", "|", "||"])) {
-      t2 = postcommaToken(state);
-      return t2 ? t2.column + t2.token.length : cx.unit;
+      t3 = postcommaToken(state);
+      return t3 ? t3.column + t3.token.length : cx.unit;
     } else if (currT.token == "->") {
       if (is_member(prevT.token, ["receive", "case", "if", "try"])) {
         return prevT.column + cx.unit + cx.unit;
@@ -36658,8 +36659,8 @@
     } else if (is_member(currT.token, openParenWords)) {
       return currT.column + currT.token.length;
     } else {
-      t2 = defaultToken(state);
-      return truthy(t2) ? t2.column + cx.unit : 0;
+      t3 = defaultToken(state);
+      return truthy(t3) ? t3.column + cx.unit : 0;
     }
   }
   function wordafter(str) {
@@ -37260,7 +37261,7 @@
       if (stream.eat(quote2)) tripleQuoted = true;
       else return "string";
     }
-    function t2(stream2, state2) {
+    function t3(stream2, state2) {
       var escaped = false, next2, end = !tripleQuoted;
       while ((next2 = stream2.next()) != null) {
         if (next2 == quote2 && !escaped) {
@@ -37286,12 +37287,12 @@
       if (end) state2.tokenize.pop();
       return "string";
     }
-    state.tokenize.push(t2);
-    return t2(stream, state);
+    state.tokenize.push(t3);
+    return t3(stream, state);
   }
   function tokenBaseUntilBrace() {
     var depth = 1;
-    function t2(stream, state) {
+    function t3(stream, state) {
       if (stream.peek() == "}") {
         depth--;
         if (depth == 0) {
@@ -37303,8 +37304,8 @@
       }
       return tokenBase4(stream, state);
     }
-    t2.isBase = true;
-    return t2;
+    t3.isBase = true;
+    return t3;
   }
   function tokenVariableDeref(stream, state) {
     var next2 = stream.match(/^(\.|[\w\$_]+)/);
@@ -37337,8 +37338,8 @@
     return state.context = new Context6(state.indented, col, type4, null, state.context);
   }
   function popContext3(state) {
-    var t2 = state.context.type;
-    if (t2 == ")" || t2 == "]" || t2 == "}")
+    var t3 = state.context.type;
+    if (t3 == ")" || t3 == "]" || t3 == "}")
       state.indented = state.context.indented;
     return state.context = state.context.prev;
   }
@@ -37424,11 +37425,11 @@
     var ch2 = source.next();
     if (specialRE2.test(ch2)) {
       if (ch2 == "{" && source.eat("-")) {
-        var t2 = "comment";
+        var t3 = "comment";
         if (source.eat("#")) {
-          t2 = "meta";
+          t3 = "meta";
         }
-        return switchState2(source, setState, ncomment(t2, 1));
+        return switchState2(source, setState, ncomment(t3, 1));
       }
       return null;
     }
@@ -37469,16 +37470,16 @@
         }
       }
       source.eatWhile(digitRE2);
-      var t2 = "number";
+      var t3 = "number";
       if (source.match(/^\.\d+/)) {
-        t2 = "number";
+        t3 = "number";
       }
       if (source.eat(/[eE]/)) {
-        t2 = "number";
+        t3 = "number";
         source.eat(/[-+]/);
         source.eatWhile(digitRE2);
       }
-      return t2;
+      return t3;
     }
     if (ch2 == "." && source.eat("."))
       return "keyword";
@@ -37548,10 +37549,10 @@
   }
   var wellKnownWords2 = (function() {
     var wkw = {};
-    function setType(t2) {
+    function setType(t3) {
       return function() {
         for (var i2 = 0; i2 < arguments.length; i2++)
-          wkw[arguments[i2]] = t2;
+          wkw[arguments[i2]] = t3;
       };
     }
     setType("keyword")(
@@ -37850,11 +37851,11 @@
       return { f: s.f };
     },
     token: function(stream, state) {
-      var t2 = state.f(stream, function(s) {
+      var t3 = state.f(stream, function(s) {
         state.f = s;
       });
       var w = stream.current();
-      return wellKnownWords2.hasOwnProperty(w) ? wellKnownWords2[w] : t2;
+      return wellKnownWords2.hasOwnProperty(w) ? wellKnownWords2[w] : t3;
     },
     languageData: {
       commentTokens: { line: "--", block: { open: "{-", close: "-}" } }
@@ -45571,8 +45572,8 @@
       return state.context = c2;
     }
     function popContext9(state) {
-      var t2 = state.context.type;
-      if (t2 == ")" || t2 == "]" || t2 == "}") {
+      var t3 = state.context.type;
+      if (t3 == ")" || t3 == "]" || t3 == "}") {
         state.indented = state.context.indented;
       }
       return state.context = state.context.prev;
@@ -45972,8 +45973,8 @@
     return state.context = new Context10(state.indented, col, type4, null, state.context);
   }
   function popContext8(state) {
-    var t2 = state.context.type;
-    if (t2 == ")" || t2 == "]" || t2 == "}")
+    var t3 = state.context.type;
+    if (t3 == ")" || t3 == "]" || t3 == "}")
       state.indented = state.context.indented;
     return state.context = state.context.prev;
   }
@@ -48222,6 +48223,67 @@
     return String(title).trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc}\s-]/gu, "").replace(/\s/g, "-");
   }
 
+  // src/rich-editor/presentation/i18n/uiStrings.js
+  var defaultUiStrings = Object.freeze({
+    "code.copy": "Copy",
+    "code.copied": "Copied",
+    "code.copyTitle": "Copy code",
+    "image.notFound": "Image not found: {src}",
+    "mermaid.zoomOut": "Zoom out",
+    "mermaid.zoomIn": "Zoom in",
+    "mermaid.fit": "Fit",
+    "mermaid.fitTitle": "Fit diagram",
+    "mermaid.open": "Open diagram",
+    "mermaid.edit": "Edit diagram",
+    "mermaid.modalTitle": "Mermaid diagram",
+    "mermaid.moveLeft": "Move left",
+    "mermaid.moveUp": "Move up",
+    "mermaid.moveDown": "Move down",
+    "mermaid.moveRight": "Move right",
+    "mermaid.close": "Close",
+    "table.label": "Markdown table",
+    "table.editableLabel": "Editable Markdown table",
+    "table.editCells": "Edit table cells",
+    "table.hint": "Enter: edit \xB7 Arrow keys: move \xB7 Shift+F10: actions",
+    "table.addRow": "Add row",
+    "table.row": "Row",
+    "table.addColumn": "Add column",
+    "table.column": "Column",
+    "table.addColumnLeft": "Add column left",
+    "table.addColumnRight": "Add column right",
+    "table.deleteColumn": "Delete column",
+    "table.addRowAbove": "Add row above",
+    "table.addRowBelow": "Add row below",
+    "table.deleteRow": "Delete row",
+    "table.editAsMarkdown": "Edit as Markdown",
+    "attachment.saving": "Saving {name}\u2026",
+    "attachment.savingUnnamed": "Saving image\u2026",
+    "attachment.tooLarge": "{name} is larger than {size} MB.",
+    "attachment.tooLargeUnnamed": "The image is larger than {size} MB.",
+    "attachment.readFailed": "The image could not be read.",
+    "attachment.timedOut": "Saving the image timed out.",
+    "attachment.saveFailed": "The image could not be saved."
+  });
+  var uiStrings = defaultUiStrings;
+  function setUiStrings(strings2) {
+    const next2 = { ...defaultUiStrings };
+    if (strings2 && typeof strings2 === "object") {
+      for (const [key, value] of Object.entries(strings2)) {
+        if (Object.hasOwn(defaultUiStrings, key) && typeof value === "string" && value) {
+          next2[key] = value;
+        }
+      }
+    }
+    uiStrings = Object.freeze(next2);
+  }
+  function t2(key, params = {}) {
+    const template = uiStrings[key] ?? key;
+    return template.replace(
+      /\{(\w+)\}/g,
+      (placeholder, name2) => Object.hasOwn(params, name2) ? String(params[name2]) : placeholder
+    );
+  }
+
   // src/rich-editor/presentation/codemirror/attachments.js
   var MAX_BYTES = 20 * 1024 * 1024;
   var TIMEOUT_MS = 6e4;
@@ -48263,7 +48325,7 @@
     toDOM() {
       const element = document.createElement("span");
       element.className = "cm-attachment-placeholder";
-      element.textContent = `Saving ${this.name}\u2026`;
+      element.textContent = this.name ? t2("attachment.saving", { name: this.name }) : t2("attachment.savingUnnamed");
       return element;
     }
   };
@@ -48283,18 +48345,21 @@
         const id3 = `attachment-${sequence += 1}`;
         const name2 = source === "drop" && file.name ? file.name : `pasted ${index + 1}`;
         if (file.size > MAX_BYTES) {
-          showError(`${file.name || "The image"} is larger than ${MAX_BYTES / 1024 / 1024} MB.`);
+          const size = MAX_BYTES / 1024 / 1024;
+          showError(
+            file.name ? t2("attachment.tooLarge", { name: file.name, size }) : t2("attachment.tooLargeUnnamed", { size })
+          );
           continue;
         }
-        view2.dispatch({ effects: addPlaceholder.of({ id: id3, pos, name: file.name || "image" }) });
+        view2.dispatch({ effects: addPlaceholder.of({ id: id3, pos, name: file.name || "" }) });
         let data2;
         try {
           data2 = await readAsBase64(file);
         } catch (error) {
-          finish(view2, id3, null, "The image could not be read.");
+          finish(view2, id3, null, t2("attachment.readFailed"));
           continue;
         }
-        const timeout = setTimeout(() => finish(view2, id3, null, "Saving the image timed out."), TIMEOUT_MS);
+        const timeout = setTimeout(() => finish(view2, id3, null, t2("attachment.timedOut")), TIMEOUT_MS);
         pending.set(id3, { view: view2, timeout, separator: index > 0 ? "\n" : "" });
         postMessage({
           type: "saveAttachment",
@@ -48318,7 +48383,7 @@
       }
       if (error || !message?.path) {
         view2.dispatch({ effects: removePlaceholder.of(id3) });
-        showError(error || message?.error || "The image could not be saved.");
+        showError(error || message?.error || t2("attachment.saveFailed"));
         return;
       }
       const link = getLinkFormat() === "wikilink" && message.name ? `![[${message.name}]]` : `![](${message.path})`;
@@ -49980,16 +50045,27 @@
     return head >= line.from && head <= line.to;
   }
   function isClickInsideTextRange(view2, from3, to, event) {
-    const start2 = view2.coordsAtPos(from3);
-    const end = view2.coordsAtPos(to);
+    const start2 = view2.coordsAtPos(from3, 1);
+    const end = view2.coordsAtPos(to, -1);
     if (!start2 || !end) {
       return false;
     }
-    const left = Math.min(start2.left, end.left) - 2;
-    const right = Math.max(start2.left, end.left) + 2;
-    const top2 = Math.min(start2.top, end.top) - 3;
-    const bottom = Math.max(start2.bottom, end.bottom) + 3;
-    return event.clientX >= left && event.clientX <= right && event.clientY >= top2 && event.clientY <= bottom;
+    const x = event.clientX;
+    const y = event.clientY;
+    if (y < Math.min(start2.top, end.top) - 3 || y > Math.max(start2.bottom, end.bottom) + 3) {
+      return false;
+    }
+    const wrapped = (end.top + end.bottom) / 2 > start2.bottom;
+    if (!wrapped) {
+      return x >= Math.min(start2.left, end.left) - 2 && x <= Math.max(start2.left, end.left) + 2;
+    }
+    if (y <= start2.bottom) {
+      return x >= start2.left - 2;
+    }
+    if (y >= end.top) {
+      return x <= end.left + 2;
+    }
+    return true;
   }
 
   // src/rich-editor/presentation/markdown/wikilinkResolver.js
@@ -50344,6 +50420,16 @@
     event.preventDefault();
     event.stopPropagation();
   }
+  function createTableActionContent(label) {
+    const icon = document.createElement("span");
+    icon.className = "cm-rich-table-action-icon";
+    icon.textContent = "+";
+    const text2 = document.createElement("span");
+    text2.textContent = label;
+    const fragment = document.createDocumentFragment();
+    fragment.append(icon, text2);
+    return fragment;
+  }
   function showTableContextMenu({
     x,
     y,
@@ -50377,21 +50463,21 @@
       });
       menu.appendChild(item);
     };
-    addItem("Add column left", "add-column-left");
-    addItem("Add column right", "add-column-right");
-    addItem("Delete column", "delete-column", columnCount <= 1);
+    addItem(t2("table.addColumnLeft"), "add-column-left");
+    addItem(t2("table.addColumnRight"), "add-column-right");
+    addItem(t2("table.deleteColumn"), "delete-column", columnCount <= 1);
     if (rowIndex > 0) {
       const divider = document.createElement("div");
       divider.className = "cm-table-context-menu-divider";
       menu.appendChild(divider);
-      addItem("Add row above", "add-row-above");
-      addItem("Add row below", "add-row-below");
-      addItem("Delete row", "delete-row");
+      addItem(t2("table.addRowAbove"), "add-row-above");
+      addItem(t2("table.addRowBelow"), "add-row-below");
+      addItem(t2("table.deleteRow"), "delete-row");
     }
     const sourceDivider = document.createElement("div");
     sourceDivider.className = "cm-table-context-menu-divider";
     menu.appendChild(sourceDivider);
-    addItem("Edit as Markdown", "edit-source");
+    addItem(t2("table.editAsMarkdown"), "edit-source");
     document.body.appendChild(menu);
     tableContextMenu = menu;
     tableContextMenuOnDismiss = onDismiss;
@@ -50680,10 +50766,10 @@
         wrapper.classList.toggle("is-read-only", readOnly3);
         wrapper.setAttribute(
           "aria-label",
-          readOnly3 ? "Markdown table" : "Editable Markdown table"
+          readOnly3 ? t2("table.label") : t2("table.editableLabel")
         );
         if (!readOnly3) {
-          wrapper.title = "Edit table cells";
+          wrapper.title = t2("table.editCells");
         }
         const scroll = document.createElement("div");
         scroll.className = "cm-rich-table-scroll";
@@ -50711,13 +50797,13 @@
           toolbar.className = "cm-rich-table-toolbar";
           const toolbarHint = document.createElement("span");
           toolbarHint.className = "cm-rich-table-toolbar-hint";
-          toolbarHint.textContent = "Enter: edit \xB7 Arrow keys: move \xB7 Shift+F10: actions";
+          toolbarHint.textContent = t2("table.hint");
           toolbar.appendChild(toolbarHint);
           const addRowButton = document.createElement("button");
           addRowButton.type = "button";
           addRowButton.className = "cm-rich-table-action";
-          addRowButton.title = "Add row";
-          addRowButton.innerHTML = '<span class="cm-rich-table-action-icon">+</span><span>Row</span>';
+          addRowButton.title = t2("table.addRow");
+          addRowButton.append(createTableActionContent(t2("table.row")));
           addRowButton.addEventListener("mousedown", (event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -50731,8 +50817,8 @@
           const addColumnButton = document.createElement("button");
           addColumnButton.type = "button";
           addColumnButton.className = "cm-rich-table-action";
-          addColumnButton.title = "Add column";
-          addColumnButton.innerHTML = '<span class="cm-rich-table-action-icon">+</span><span>Column</span>';
+          addColumnButton.title = t2("table.addColumn");
+          addColumnButton.append(createTableActionContent(t2("table.column")));
           addColumnButton.addEventListener("mousedown", stopInteractiveEvent);
           addColumnButton.addEventListener("click", (event) => {
             stopInteractiveEvent(event);
@@ -58162,9 +58248,9 @@ ${rowText}` },
     const viewTools = document.createElement("div");
     viewTools.className = "cm-mermaid-surface-group is-view";
     viewTools.append(
-      createButton2("-", "Zoom out", () => zoom(0.82)),
-      createButton2("+", "Zoom in", () => zoom(1.22)),
-      createButton2("Fit", "Fit diagram", () => {
+      createButton2("-", t2("mermaid.zoomOut"), () => zoom(0.82)),
+      createButton2("+", t2("mermaid.zoomIn"), () => zoom(1.22)),
+      createButton2(t2("mermaid.fit"), t2("mermaid.fitTitle"), () => {
         state.userZoomed = false;
         controller.fit();
       }),
@@ -59320,18 +59406,18 @@ ${rowText}` },
       toolbar.addEventListener("mousedown", stopInteractiveEvent3);
       toolbar.addEventListener("click", stopInteractiveEvent3);
       toolbar.appendChild(
-        createMermaidToolButton("-", "Zoom out", actions2.onZoomOut)
+        createMermaidToolButton("-", t2("mermaid.zoomOut"), actions2.onZoomOut)
       );
       toolbar.appendChild(
-        createMermaidToolButton("+", "Zoom in", actions2.onZoomIn)
+        createMermaidToolButton("+", t2("mermaid.zoomIn"), actions2.onZoomIn)
       );
-      toolbar.appendChild(createMermaidToolButton("Fit", "Fit diagram", actions2.onFit));
+      toolbar.appendChild(createMermaidToolButton(t2("mermaid.fit"), t2("mermaid.fitTitle"), actions2.onFit));
       toolbar.appendChild(
-        createMermaidToolButton("\u25A1", "Open diagram", actions2.onOpen)
+        createMermaidToolButton("\u25A1", t2("mermaid.open"), actions2.onOpen)
       );
       if (actions2.onEdit) {
         toolbar.appendChild(
-          createMermaidToolButton("\u270E", "Edit diagram", actions2.onEdit)
+          createMermaidToolButton("\u270E", t2("mermaid.edit"), actions2.onEdit)
         );
       }
       return toolbar;
@@ -59360,7 +59446,7 @@ ${rowText}` },
       toolbar.className = "cm-mermaid-modal-toolbar";
       const title = document.createElement("div");
       title.className = "cm-mermaid-modal-title";
-      title.textContent = "Mermaid diagram";
+      title.textContent = t2("mermaid.modalTitle");
       const controls = document.createElement("div");
       controls.className = "cm-mermaid-modal-controls";
       const { canvas, stage } = createMermaidCanvas(
@@ -59375,14 +59461,14 @@ ${rowText}` },
       });
       const close = () => backdrop.remove();
       const buttons = [
-        ["-", "Zoom out", () => controller.zoomBy(0.82)],
-        ["+", "Zoom in", () => controller.zoomBy(1.22)],
-        ["Fit", "Fit diagram", () => controller.fit()],
-        ["\u2190", "Move left", () => controller.panBy(-80, 0)],
-        ["\u2191", "Move up", () => controller.panBy(0, -80)],
-        ["\u2193", "Move down", () => controller.panBy(0, 80)],
-        ["\u2192", "Move right", () => controller.panBy(80, 0)],
-        ["\xD7", "Close", close]
+        ["-", t2("mermaid.zoomOut"), () => controller.zoomBy(0.82)],
+        ["+", t2("mermaid.zoomIn"), () => controller.zoomBy(1.22)],
+        [t2("mermaid.fit"), t2("mermaid.fitTitle"), () => controller.fit()],
+        ["\u2190", t2("mermaid.moveLeft"), () => controller.panBy(-80, 0)],
+        ["\u2191", t2("mermaid.moveUp"), () => controller.panBy(0, -80)],
+        ["\u2193", t2("mermaid.moveDown"), () => controller.panBy(0, 80)],
+        ["\u2192", t2("mermaid.moveRight"), () => controller.panBy(80, 0)],
+        ["\xD7", t2("mermaid.close"), close]
       ];
       for (const [label, buttonTitle, action] of buttons) {
         const button = document.createElement("button");
@@ -59566,8 +59652,8 @@ ${rowText}` },
       const button = document.createElement("button");
       button.type = "button";
       button.className = "cm-code-copy-button";
-      button.textContent = "Copy";
-      button.title = "Copy code";
+      button.textContent = t2("code.copy");
+      button.title = t2("code.copyTitle");
       button.addEventListener("mousedown", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -59576,9 +59662,9 @@ ${rowText}` },
         event.preventDefault();
         event.stopPropagation();
         await copyTextToClipboard(this.code, this.postMessage);
-        button.textContent = "Copied";
+        button.textContent = t2("code.copied");
         window.setTimeout(() => {
-          button.textContent = "Copy";
+          button.textContent = t2("code.copy");
         }, 900);
       });
       wrapper.appendChild(button);
@@ -60165,6 +60251,7 @@ ${rowText}` },
       const imageRanges = [];
       const referenceRanges = [];
       const bracketLinkRanges = [];
+      const wikilinkRanges = [];
       const previewedBlockRanges = getPreviewedBlockRanges(view2.state);
       for (const range of view2.visibleRanges) {
         let position = range.from;
@@ -60213,7 +60300,7 @@ ${rowText}` },
               });
             }
           }
-          addWikilinkDecorations(view2.state, line, lineFocused, ranges, imageRanges);
+          addWikilinkDecorations(view2.state, line, lineFocused, ranges, imageRanges, wikilinkRanges);
           addReferenceDecorations(view2.state, line, lineFocused, ranges, referenceRanges);
           addObsidianDecorations(view2.state, line, ranges);
           addInlineMathDecorations(view2.state, line, lineFocused, ranges);
@@ -60231,7 +60318,7 @@ ${rowText}` },
             if (nodeName === "Link" && !isInlineLinkSource(view2.state.doc, node) || nodeName === "LinkReference" && isFootnoteDefinitionSource(view2.state.doc, node)) {
               if (!(nodeName === "Link" && isCalloutMarkerLink(view2.state.doc, node))) {
                 bracketLinkRanges.push({ from: node.from, to: node.to });
-                if (nodeName === "Link" && !rangeIntersectsRanges(node.from, node.to, referenceRanges)) {
+                if (nodeName === "Link" && !rangeIntersectsRanges(node.from, node.to, referenceRanges) && !rangeIntersectsRanges(node.from, node.to, wikilinkRanges)) {
                   ranges.push({ from: node.from, to: node.to, decoration: literalBracketsMark });
                 }
                 return;
@@ -60299,27 +60386,26 @@ ${rowText}` },
         true
       );
     }
-    function addWikilinkDecorations(state, line, lineFocused, ranges, imageRanges) {
+    function addWikilinkDecorations(state, line, lineFocused, ranges, imageRanges, wikilinkRanges) {
       for (const link of findWikilinks(line.text)) {
         const from3 = line.from + link.from;
         const to = line.from + link.to;
         if (isInsideCode5(state, from3)) {
           continue;
         }
-        if (link.embed && isImageTarget(link.target)) {
-          if (!lineFocused) {
-            imageRanges.push({ from: from3, to });
-            ranges.push({
-              from: from3,
-              to,
-              decoration: Decoration.replace({
-                widget: new ImagePreviewWidget2(link.target, link.alias, from3, {
-                  wikilink: true,
-                  width: link.width
-                })
+        wikilinkRanges.push({ from: from3, to });
+        if (link.embed && isImageTarget(link.target) && !lineFocused) {
+          imageRanges.push({ from: from3, to });
+          ranges.push({
+            from: from3,
+            to,
+            decoration: Decoration.replace({
+              widget: new ImagePreviewWidget2(link.target, link.alias, from3, {
+                wikilink: true,
+                width: link.width
               })
-            });
-          }
+            })
+          });
           continue;
         }
         const embedWidget = link.embed && !lineFocused ? createNoteEmbedWidget(link, state) : null;
@@ -62461,7 +62547,7 @@ ${rowText}` },
         const error = document.createElement("span");
         error.className = "cm-image-preview-error";
         error.hidden = true;
-        error.textContent = `Image not found: ${this.src}`;
+        error.textContent = t2("image.notFound", { src: this.src });
         resolveImageSource(this.src, { wikilink: this.wikilink }).then((uri) => {
           image.src = uri;
           requestEditorMeasure2(view2);
@@ -64723,9 +64809,15 @@ ${rowText}` },
       ".cm-activeLine": {
         backgroundColor: "var(--rip-hover)"
       },
+      // CodeMirror's own panel colors are light unless the theme is registered
+      // as dark, so panels (such as Vim's "-- NORMAL --" line) take the theme's.
       ".cm-panels": {
         color: "var(--rip-fg)",
+        backgroundColor: "var(--rip-panel, var(--rip-bg))",
         fontFamily: "var(--vscode-font-family)"
+      },
+      ".cm-panels.cm-panels-bottom": {
+        borderTop: "1px solid var(--rip-border)"
       },
       // The find widget floats over the top right of the document like VS Code's
       // instead of pushing the text down as a full-width bar.
@@ -67692,6 +67784,7 @@ ${rowText}` },
 
   // src/richEditor.js
   var host = resolveEditorHost();
+  setUiStrings(host.initial.uiStrings);
   var exportMode = host.exportMode === true;
   var readOnly2 = exportMode || host.readOnly === true;
   var root = document.querySelector("#editor");
