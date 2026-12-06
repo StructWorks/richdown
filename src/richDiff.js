@@ -11,6 +11,7 @@
 // have only one side and render as a single pane.
 import hljs from "highlight.js/lib/core";
 import { createMathRenderer } from "./rich-editor/presentation/math/mathRenderer.js";
+import { setUiStrings, t } from "./rich-editor/presentation/i18n/uiStrings.js";
 import bashLanguage from "highlight.js/lib/languages/bash";
 import brainfuckLanguage from "highlight.js/lib/languages/brainfuck";
 import cLanguage from "highlight.js/lib/languages/c";
@@ -186,6 +187,7 @@ const initialDiff = JSON.parse(
 const initialSettings = JSON.parse(
   document.querySelector("#initial-settings").textContent,
 );
+setUiStrings(readJsonScript("initial-ui-strings", {}));
 // KaTeX is loaded the first time a diff has math to draw.
 const mathRenderer = createMathRenderer({
   katexScriptUri: readJsonScript("katex-script-uri", ""),
@@ -307,9 +309,9 @@ root.addEventListener("click", (event) => {
     const text = copyPayloads.get(copyButton.dataset.copyId);
     if (typeof text === "string") {
       vscode.postMessage({ type: "copyText", text });
-      copyButton.textContent = "Copied";
+      copyButton.textContent = t("code.copied");
       window.setTimeout(() => {
-        copyButton.textContent = "Copy";
+        copyButton.textContent = t("code.copy");
       }, 900);
     }
     return;

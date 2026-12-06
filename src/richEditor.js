@@ -79,8 +79,11 @@ import { createEditorThemeExtension } from "./rich-editor/presentation/styles/ed
 import { createFeatureThemeExtension } from "./rich-editor/presentation/styles/featureTheme.js";
 import { injectStyles } from "./rich-editor/presentation/styles/globalStyles.js";
 import { closeTableContextMenu } from "./rich-editor/presentation/table/tablePreview.js";
+import { setUiStrings } from "./rich-editor/presentation/i18n/uiStrings.js";
 
 const host = resolveEditorHost();
+// The host's translations of the editor's own labels, before anything is drawn.
+setUiStrings(host.initial.uiStrings);
 const exportMode = host.exportMode === true;
 const readOnly = exportMode || host.readOnly === true;
 const root = document.querySelector("#editor");

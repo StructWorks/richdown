@@ -10,6 +10,7 @@ import { findWikilinks, isImageTarget, wikilinkHref } from "../../markdown/wikil
 import { collectReferences, normalizeReferenceLabel } from "../../markdown/references.js";
 import { findComments, findTags } from "../../markdown/obsidian.js";
 import { findInlineMath, findMathBlocks } from "../../markdown/math.js";
+import { t } from "../../rich-editor/presentation/i18n/uiStrings.js";
 
 const LANGUAGE_ALIASES = new Map([
   ["bf", "brainfuck"],
@@ -335,7 +336,7 @@ export function createMarkdownRenderer({ hljs, registerCopyPayload }) {
       <div class="rdiff-code-fence">
         <span>${escapeHtml(text.trim())}</span>
         ${label ? `<span class="rdiff-code-lang">${escapeHtml(label)}</span>` : ""}
-        ${meta.role === "open" && meta.code ? `<button type="button" class="rdiff-copy" data-copy-id="${copyId}">Copy</button>` : ""}
+        ${meta.role === "open" && meta.code ? `<button type="button" class="rdiff-copy" data-copy-id="${copyId}">${escapeHtml(t("code.copy"))}</button>` : ""}
       </div>
     `;
   }

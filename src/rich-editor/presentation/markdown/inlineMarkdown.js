@@ -14,6 +14,7 @@ import {
   wikilinkHref,
 } from "../../../markdown/wikilinks.js";
 import { createColorPreviewElement } from "../codemirror/widgets.js";
+import { t } from "../i18n/uiStrings.js";
 
 export function createInlineMarkdownSupport({
   postMessage,
@@ -393,7 +394,7 @@ export function createInlineMarkdownSupport({
       const error = document.createElement("span");
       error.className = "cm-image-preview-error";
       error.hidden = true;
-      error.textContent = `Image not found: ${this.src}`;
+      error.textContent = t("image.notFound", { src: this.src });
   
       resolveImageSource(this.src, { wikilink: this.wikilink })
         .then((uri) => {

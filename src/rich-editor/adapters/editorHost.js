@@ -7,7 +7,9 @@
 //     exportMode: boolean,      // read-only HTML/PDF export, no host to answer
 //     readOnly: boolean,        // the file cannot be edited
 //     initial: { document, settings, mermaidScriptUri, katexScriptUri,
-//                gitDiffChanges, imageMap, reveal, capabilities },
+//                gitDiffChanges, imageMap, reveal, capabilities,
+//                uiStrings },       // optional: translations of the editor's
+//                                   // own labels (presentation/i18n/uiStrings.js)
 //     resolveImageSource(src),  // optional: Promise of an image URL; without
 //                               // it the editor asks with "resolveImage"
 //     postMessage(message),     // editor -> host ("edit", "openLink", ...)

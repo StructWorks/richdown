@@ -1,6 +1,7 @@
 import { WidgetType } from "@codemirror/view";
 
 import { countIndentColumns, parseListMarker } from "../../domain/markdownBlocks.js";
+import { t } from "../i18n/uiStrings.js";
 
 // Rendered list markers and task checkboxes get fixed widths (in the line's
 // em) so the hanging indent of a wrapped list item can be computed from the
@@ -104,8 +105,8 @@ export class CodeCopyButtonWidget extends WidgetType {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "cm-code-copy-button";
-    button.textContent = "Copy";
-    button.title = "Copy code";
+    button.textContent = t("code.copy");
+    button.title = t("code.copyTitle");
     button.addEventListener("mousedown", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -114,9 +115,9 @@ export class CodeCopyButtonWidget extends WidgetType {
       event.preventDefault();
       event.stopPropagation();
       await copyTextToClipboard(this.code, this.postMessage);
-      button.textContent = "Copied";
+      button.textContent = t("code.copied");
       window.setTimeout(() => {
-        button.textContent = "Copy";
+        button.textContent = t("code.copy");
       }, 900);
     });
 

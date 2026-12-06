@@ -11,6 +11,7 @@
 // pasting or dropping images then does what it did before (nothing).
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
+import { t } from "../i18n/uiStrings.js";
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const TIMEOUT_MS = 60_000;
@@ -59,7 +60,9 @@ class PlaceholderWidget extends WidgetType {
   toDOM() {
     const element = document.createElement("span");
     element.className = "cm-attachment-placeholder";
-    element.textContent = `Saving ${this.name}…`;
+    element.textContent = this.name
+      ? t("attachment.saving", { name: this.name })
+      : t("attachment.savingUnnamed");
     return element;
   }
 }
@@ -82,18 +85,23 @@ export function createAttachmentSupport({
       const id = `attachment-${(sequence += 1)}`;
       const name = source === "drop" && file.name ? file.name : `pasted ${index + 1}`;
       if (file.size > MAX_BYTES) {
-        showError(`${file.name || "The image"} is larger than ${MAX_BYTES / 1024 / 1024} MB.`);
+        const size = MAX_BYTES / 1024 / 1024;
+        showError(
+          file.name
+            ? t("attachment.tooLarge", { name: file.name, size })
+            : t("attachment.tooLargeUnnamed", { size }),
+        );
         continue;
       }
-      view.dispatch({ effects: addPlaceholder.of({ id, pos, name: file.name || "image" }) });
+      view.dispatch({ effects: addPlaceholder.of({ id, pos, name: file.name || "" }) });
       let data;
       try {
         data = await readAsBase64(file);
       } catch (error) {
-        finish(view, id, null, "The image could not be read.");
+        finish(view, id, null, t("attachment.readFailed"));
         continue;
       }
-      const timeout = setTimeout(() => finish(view, id, null, "Saving the image timed out."), TIMEOUT_MS);
+      const timeout = setTimeout(() => finish(view, id, null, t("attachment.timedOut")), TIMEOUT_MS);
       pending.set(id, { view, timeout, separator: index > 0 ? "\n" : "" });
       postMessage({
         type: "saveAttachment",
@@ -118,7 +126,7 @@ export function createAttachmentSupport({
     }
     if (error || !message?.path) {
       view.dispatch({ effects: removePlaceholder.of(id) });
-      showError(error || message?.error || "The image could not be saved.");
+      showError(error || message?.error || t("attachment.saveFailed"));
       return;
     }
     const link =
