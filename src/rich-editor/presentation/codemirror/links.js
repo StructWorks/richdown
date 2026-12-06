@@ -148,22 +148,32 @@ function isLineFocused(state, line) {
   return head >= line.from && head <= line.to;
 }
 
+// Whether the click lands on the text between `from` and `to`, not merely
+// next to it: past the end of a line, the nearest position may still be
+// inside the link. A link that wraps runs from its start to the right edge
+// on its first row, covers the rows between, and runs from the left edge to
+// its end on its last row.
 function isClickInsideTextRange(view, from, to, event) {
-  const start = view.coordsAtPos(from);
-  const end = view.coordsAtPos(to);
+  const start = view.coordsAtPos(from, 1);
+  const end = view.coordsAtPos(to, -1);
   if (!start || !end) {
     return false;
   }
 
-  const left = Math.min(start.left, end.left) - 2;
-  const right = Math.max(start.left, end.left) + 2;
-  const top = Math.min(start.top, end.top) - 3;
-  const bottom = Math.max(start.bottom, end.bottom) + 3;
-
-  return (
-    event.clientX >= left &&
-    event.clientX <= right &&
-    event.clientY >= top &&
-    event.clientY <= bottom
-  );
+  const x = event.clientX;
+  const y = event.clientY;
+  if (y < Math.min(start.top, end.top) - 3 || y > Math.max(start.bottom, end.bottom) + 3) {
+    return false;
+  }
+  const wrapped = (end.top + end.bottom) / 2 > start.bottom;
+  if (!wrapped) {
+    return x >= Math.min(start.left, end.left) - 2 && x <= Math.max(start.left, end.left) + 2;
+  }
+  if (y <= start.bottom) {
+    return x >= start.left - 2;
+  }
+  if (y >= end.top) {
+    return x <= end.left + 2;
+  }
+  return true;
 }
