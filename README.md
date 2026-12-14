@@ -1,12 +1,18 @@
 # Richdown
 
-**Write Markdown the way it will look, without leaving VS Code.**
+**Treat Markdown as a real document — right inside VS Code.**
 
 [![Visual Studio Marketplace](https://img.shields.io/visual-studio-marketplace/v/mytooyodev.richdown?label=VS%20Code%20Marketplace)](https://marketplace.visualstudio.com/items?itemName=mytooyodev.richdown)
 [![Open VSX](https://img.shields.io/open-vsx/v/mytooyodev/richdown?label=Open%20VSX)](https://open-vsx.org/extension/mytooyodev/richdown)
 [![License](https://img.shields.io/github/license/StructWorks/richdown)](LICENSE)
 
-Richdown opens your `.md` files in a rich editor where headings, tables, diagrams, and images are rendered as you type. The line under the caret shows its Markdown, so you always edit the real source. Changes made by AI coding agents show up right away, and you can review them as rendered Markdown instead of raw diffs.
+Richdown opens the `.md` files already in your project as rendered documents, with no vault or import step. Headings, tables, diagrams, and images are rendered as you type, and the line under the caret shows its Markdown, so you always edit the real source.
+
+- **Review what AI agents write.** Specs and docs written by Claude Code, Codex, or Copilot update live, and Git changes show up as a rendered diff instead of raw Markdown.
+- **Fix tables and Mermaid diagrams by hand.** Edit cells and shapes directly; the file stays plain Markdown.
+- **Mark up on iPad, let the AI fix it.** Write red-pen notes with Apple Pencil in Richdown for iPad, and hand them to Claude Code through the MCP server [`@structworks.dev/richdown-mcp`](https://www.npmjs.com/package/@structworks.dev/richdown-mcp).
+
+Richdown also runs on Mac, iPhone and iPad, and the Web. See [richdown.app](https://richdown.app/) for every edition.
 
 ![The Richdown editor: a front matter card with tag chips, a heading, a tip callout, a task list, a rich table with color swatches, and a highlighted code block, with Git change markers beside the line numbers.](resources/screenshots/rich-editor.png)
 
@@ -15,10 +21,28 @@ Richdown opens your `.md` files in a rich editor where headings, tables, diagram
 - **VS Code**: search for **Richdown** in the Extensions view, or install it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=mytooyodev.richdown).
 - **Cursor, Windsurf, VSCodium**, and other editors that use Open VSX: install it from [Open VSX](https://open-vsx.org/extension/mytooyodev/richdown).
 - **Orca**: `orca plugin install StructWorks/richdown-orca` ([details](#orca)).
+- **Mac, iPhone / iPad, and the Web**: get the apps from the official site, [richdown.app](https://richdown.app/).
 
 Markdown files open in Richdown from then on. Use the editor title button or `Richdown: Toggle Markdown Open Mode` to switch back to the text editor at any time.
 
 ## Highlights
+
+### 🤖 Made for working with AI agents
+
+- When Claude Code, Codex, or any other tool writes the file, the open editor updates on its own.
+- Links from Claude Code and Codex open in Richdown at the right line, with the match highlighted.
+- GitHub Copilot's pending edits show a banner with **Keep**, **Undo**, and **Review Changes**.
+- Lines an AI agent wrote that nobody has reviewed yet get a purple mark in the margin: lines from commits with a trailer such as `Co-Authored-By: Claude`, and Copilot's uncommitted chat edits. Hover for the agent and commit; click to mark the line, its section, or the document as reviewed. Reviews are saved in `.richdown/reviews/` so the team shares them, and a line an agent changes again is marked again.
+- **iPad red pen → AI fix**: mark up a spec with Apple Pencil in Richdown for iPad, then let Claude Code read your notes through the [`@structworks.dev/richdown-mcp`](https://www.npmjs.com/package/@structworks.dev/richdown-mcp) MCP server and fix the Markdown. The changes come back here for review as a rendered diff.
+- Lint rules for `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, and other agent instruction files catch broken `@imports` and links, invalid `SKILL.md` front matter, and repeated instructions. The status bar shows an approximate token count for every Markdown file.
+
+### 🔍 Review changes as rendered Markdown
+
+![Richdown Diff in a light theme: an onboarding guide compared with HEAD, with changed list items, table rows, and callouts rendered side by side.](resources/screenshots/rich-diff.png)
+
+- **Richdown Diff** compares your working copy with `HEAD`, side by side and fully rendered.
+- The **Markdown Commits** view in Source Control lists recent commits that changed Markdown. Review a single commit, or everything an agent committed up to `HEAD` in one go.
+- Added, changed, and deleted lines are marked beside the line numbers.
 
 ### ✍️ A live preview you can type into
 
@@ -46,28 +70,14 @@ Markdown files open in Richdown from then on. Use the editor title button or `Ri
 - **Gherkin**: `gherkin` and `feature` code blocks become switchable BDD boards of scenarios and steps.
 - **Callouts**: GitHub alerts and Obsidian callouts with their icons and colors; Obsidian callouts fold with `+` / `-`.
 
-### 🪨 At home in an Obsidian vault
+### 🪨 Obsidian-compatible, no vault required
+
+Richdown works on any folder of Markdown. If your notes also live in Obsidian, its syntax keeps working:
 
 - `[[wikilinks]]` open the note found by name, with completion as you type `[[`.
 - `![[note]]`, `![[note#Heading]]`, and `![[note#^block]]` embed a note, a section, or a block, and `[[note#^block]]` jumps to the block.
 - `==highlights==`, `%%comments%%` (hidden in exports), and `#tags` with completion; clicking a tag searches the workspace for it.
 - Paste or drop an image to save it in the folder you choose and link it, as `![](assets/…)` or `![[…]]`.
-
-### 🤖 Made for working with AI agents
-
-- When Claude Code, Codex, or any other tool writes the file, the open editor updates on its own.
-- Links from Claude Code and Codex open in Richdown at the right line, with the match highlighted.
-- GitHub Copilot's pending edits show a banner with **Keep**, **Undo**, and **Review Changes**.
-- Lines an AI agent wrote that nobody has reviewed yet get a purple mark in the margin: lines from commits with a trailer such as `Co-Authored-By: Claude`, and Copilot's uncommitted chat edits. Hover for the agent and commit; click to mark the line, its section, or the document as reviewed. Reviews are saved in `.richdown/reviews/` so the team shares them, and a line an agent changes again is marked again.
-- Lint rules for `CLAUDE.md`, `AGENTS.md`, `SKILL.md`, and other agent instruction files catch broken `@imports` and links, invalid `SKILL.md` front matter, and repeated instructions. The status bar shows an approximate token count for every Markdown file.
-
-### 🔍 Review changes as rendered Markdown
-
-![Richdown Diff in a light theme: an onboarding guide compared with HEAD, with changed list items, table rows, and callouts rendered side by side.](resources/screenshots/rich-diff.png)
-
-- **Richdown Diff** compares your working copy with `HEAD`, side by side and fully rendered.
-- The **Markdown Commits** view in Source Control lists recent commits that changed Markdown. Review a single commit, or everything an agent committed up to `HEAD` in one go.
-- Added, changed, and deleted lines are marked beside the line numbers.
 
 ### 🧹 Format, lint, and share
 
