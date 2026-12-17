@@ -10,19 +10,25 @@
 // - ink: an SVG layer over the scroller (it lets every pointer through),
 //   each stroke measured in the block's width from its top-left corner, so
 //   it follows the block when the text wraps or moves. A note somebody has
-//   dealt with (`resolution`) is faded, and a label with the writer's name,
-//   the handwriting as read (`note`) and what was done sits above it;
+//   dealt with (`resolution`) is faded, and a label with the writer's name
+//   and what was done sits above it, clear of the text's first line. The
+//   handwriting as read (`note`) is not shown, as in richdown-web: what the
+//   iPad reads from handwriting is too often wrong to be put on the page;
 // - typed comments (`kind: "comment"`): their passage highlighted, followed
 //   by a pill with the writer, the comment and its state; clicking the pill
 //   shows the whole comment;
 // - a bar at the bottom left: a chip per writer, to show or hide theirs, and
 //   one for notes whose block can't be found any more (orphans), which opens
-//   a list of them. Nothing is dropped and nothing can be changed here.
+//   a list of them (ink as a small picture, comments with their text). Nothing
+//   is dropped and nothing can be changed here.
 //
 // The Rich Editor is always editable, so unlike richdown-web's reading view
 // the overlay is shown while editing, whenever the `annotationsVisible`
 // setting (richdown.annotations.enabled) is on; it is worked out again on
-// every edit, resize, scroll, new set of annotations and change of setting.
+// every edit, change of geometry or viewport, new set of annotations and
+// change of setting. Not on scroll: the ink layer sits in the scroller, so it
+// scrolls with the text by itself, and CodeMirror reports any height it learns
+// while scrolling as a change of geometry.
 // With the setting off, or no annotations, none of it is shown.
 import { StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
@@ -44,6 +50,44 @@ const SHOWN_COMMENT = 140;
 // (until then their highlights move with the text).
 const REPLACE_DELAY_MS = 250;
 const SOMEONE = "Someone";
+// Room kept between an ink label's baseline and the block's top or the
+// highest point of the ink.
+const LABEL_ABOVE_BLOCK = 4;
+const LABEL_ABOVE_INK = 6;
+// Room kept between a comment's popover and the editor's edges.
+const POPOVER_MARGIN = 8;
+
+// Where an ink label goes, in the layer's coordinates: above both the top of
+// its block and the highest point of the ink, so it never sits on the text's
+// first line (an underline or a strike-through starts in the middle of it),
+// from the leftmost point of the ink.
+export function inkLabelPosition({ top, points }) {
+  let minX = Infinity;
+  let minY = Infinity;
+  for (const point of points) {
+    if (point.x < minX) minX = point.x;
+    if (point.y < minY) minY = point.y;
+  }
+  if (!Number.isFinite(minY)) return { x: 0, y: top - LABEL_ABOVE_BLOCK };
+  return { x: minX, y: Math.min(top - LABEL_ABOVE_BLOCK, minY - LABEL_ABOVE_INK) };
+}
+
+// Where a popover of the given size goes in an area of the given size: under
+// its target, above it when there is no room below, and always inside the
+// area with `margin` to spare (pinned to the top left when it can't fit).
+export function placePopover({ target, size, area, margin = POPOVER_MARGIN }) {
+  const fits = (value, extent, length) =>
+    Math.max(margin, Math.min(value, extent - length - margin));
+  let top = target.bottom + 6;
+  if (top + size.height > area.height - margin) {
+    const above = target.top - 6 - size.height;
+    if (above >= margin) top = above;
+  }
+  return {
+    left: fits(target.left, area.width, size.width),
+    top: fits(top, area.height, size.height),
+  };
+}
 
 export function createAnnotationLayer({ isVisible = () => true } = {}) {
   const setAnnotationSets = StateEffect.define();
@@ -216,8 +260,6 @@ export function createAnnotationLayer({ isVisible = () => true } = {}) {
           write: (measured) => this.write(measured),
           key: this,
         };
-        this.onScroll = () => view.requestMeasure(this.measure);
-        view.scrollDOM.addEventListener("scroll", this.onScroll, { passive: true });
         view.requestMeasure(this.measure);
       }
 
@@ -243,6 +285,23 @@ export function createAnnotationLayer({ isVisible = () => true } = {}) {
         ) {
           this.view.requestMeasure(this.measure);
         }
+        // A comment that is no longer shown (its writer hidden, the setting
+        // off, the host's annotations changed) takes its popover with it.
+        if (this.popover && !this.isCommentShown(update.state, this.popover.comment)) {
+          this.closePopover();
+        }
+      }
+
+      isCommentShown(state, id) {
+        let shown = false;
+        state.field(commentsField, false)?.between(0, state.doc.length, (from, to, value) => {
+          if (value.spec.widget?.comment?.id === id) {
+            shown = true;
+            return false;
+          }
+          return undefined;
+        });
+        return shown;
       }
 
       read(view) {
@@ -271,6 +330,7 @@ export function createAnnotationLayer({ isVisible = () => true } = {}) {
               y: top + y * geometry.width,
             });
             const faded = Boolean(annotation.resolution);
+            const inked = [];
             for (const stroke of annotation.strokes) {
               const points = [];
               for (let i = 0; i + 2 < stroke.points.length; i += 3) {
@@ -281,20 +341,16 @@ export function createAnnotationLayer({ isVisible = () => true } = {}) {
                 });
               }
               shapes.push({ color: stroke.color, d: strokeOutline(points), faded, id: annotation.id });
+              inked.push(...points);
             }
-            const first = annotation.strokes[0];
-            const note = annotation.note
-              ? `“${annotation.note.length > 40 ? `${annotation.note.slice(0, 40).trimEnd()}…` : annotation.note}”`
-              : "";
-            const label = [name, note, describeResolution(annotation.resolution, { max: 48 })]
+            // The writer and what was done; never the handwriting as read.
+            const label = [name, describeResolution(annotation.resolution, { max: 48 })]
               .filter(Boolean)
               .join(" · ");
-            const at = toLayer(first.points[0], first.points[1]);
             labels.push({
               name: label,
-              color: first.color,
-              x: at.x,
-              y: at.y - 8,
+              color: annotation.strokes[0].color,
+              ...inkLabelPosition({ top, points: inked }),
               faded,
               id: annotation.id,
             });
@@ -364,6 +420,7 @@ export function createAnnotationLayer({ isVisible = () => true } = {}) {
           chip.addEventListener("click", () => {
             if (hidden.has(author.id)) hidden.delete(author.id);
             else hidden.add(author.id);
+            this.closePopover();
             this.view.dispatch({ effects: refreshAnnotations.of(null) });
           });
           return chip;
@@ -413,13 +470,9 @@ export function createAnnotationLayer({ isVisible = () => true } = {}) {
           const excerpt = anchorText.length > 60 ? `${anchorText.slice(0, 60)}…` : anchorText;
           const done = describeResolution(annotation.resolution, { max: 60 });
           was.textContent = `Was on “${excerpt}”${done ? ` · ${done}` : ""}`;
+          // Ink is shown as its picture only: the handwriting as read
+          // (`note`) is left out, as on the ink itself.
           text.append(who, was);
-          if (annotation.note && !isComment(annotation)) {
-            const note = document.createElement("span");
-            note.className = "cm-annotation-orphan-note";
-            note.textContent = annotation.note;
-            text.append(note);
-          }
           item.append(preview, text);
           list.append(item);
         }
@@ -476,12 +529,26 @@ export function createAnnotationLayer({ isVisible = () => true } = {}) {
             .join(" ");
           popover.append(status);
         }
+        popover.addEventListener("mousedown", (event) => event.stopPropagation());
+        // Added first, so its own size is known, then kept inside the editor
+        // (a pill at the right or bottom edge would push it out of sight).
+        popover.style.left = `${POPOVER_MARGIN}px`;
+        popover.style.top = `${POPOVER_MARGIN}px`;
+        this.view.dom.append(popover);
         const bounds = this.view.dom.getBoundingClientRect();
         const rect = target?.getBoundingClientRect?.() ?? bounds;
-        popover.style.left = `${Math.max(8, rect.left - bounds.left)}px`;
-        popover.style.top = `${Math.max(8, rect.bottom - bounds.top + 6)}px`;
-        popover.addEventListener("mousedown", (event) => event.stopPropagation());
-        this.view.dom.append(popover);
+        const size = popover.getBoundingClientRect();
+        const place = placePopover({
+          target: {
+            left: rect.left - bounds.left,
+            top: rect.top - bounds.top,
+            bottom: rect.bottom - bounds.top,
+          },
+          size: { width: size.width, height: size.height },
+          area: { width: bounds.width, height: bounds.height },
+        });
+        popover.style.left = `${Math.round(place.left)}px`;
+        popover.style.top = `${Math.round(place.top)}px`;
         const onPointerDown = (event) => {
           if (!popover.contains(event.target) && event.target !== target) this.closePopover();
         };
@@ -494,7 +561,7 @@ export function createAnnotationLayer({ isVisible = () => true } = {}) {
         };
         document.addEventListener("pointerdown", onPointerDown, true);
         document.addEventListener("keydown", onKeyDown, true);
-        this.popover = { element: popover, onPointerDown, onKeyDown };
+        this.popover = { element: popover, comment: comment.id, onPointerDown, onKeyDown };
       }
 
       closePopover() {
@@ -507,7 +574,6 @@ export function createAnnotationLayer({ isVisible = () => true } = {}) {
 
       destroy() {
         clearTimeout(this.replaceTimer);
-        this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
         this.closePopover();
         this.layer.remove();
         this.bar.remove();

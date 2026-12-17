@@ -43,6 +43,10 @@ const {
 } = require('./src/host/attachments');
 const { createAiReviewController } = require('./src/host/aiReviewController');
 const { createAnnotationsController } = require('./src/host/annotationsController');
+const {
+  createRichEditorSettingMessages,
+  saveRichEditorSettingMessage
+} = require('./src/host/richEditorSettingMessages');
 
 const richEditorViewType = 'richdown.richEditor';
 const legacyMarkdownEditorAssociationPatterns = ['*.md', '*.markdown'];
@@ -61,31 +65,6 @@ const markdownDiffEditorAssociationPatterns = ['*.md', '*.markdown'];
 const richThemeValues = ['default', 'midnight', 'graphite', 'forest', 'ivory', 'paper', 'solar'];
 const mermaidPreviewSizeValues = ['source', 'readable', 'large'];
 const previewWidthValues = ['default', 'wide'];
-// Rich editor settings added after the first ones, by the message the editor's
-// settings menu sends: the `richdown.*` setting it saves and the values it
-// accepts. getRichEditorSettings() reads the same keys.
-const richEditorSettingMessages = {
-  setMathPreview: { editorKey: 'mathPreview', configKey: 'mathPreview', defaultValue: true, accepts: isBoolean },
-  setShowWhitespace: { editorKey: 'showWhitespace', configKey: 'showWhitespace', defaultValue: false, accepts: isBoolean },
-  setAiReviewMarks: { editorKey: 'aiReviewMarks', configKey: 'aiReview.enabled', defaultValue: true, accepts: isBoolean },
-  setAnnotationsVisible: {
-    editorKey: 'annotationsVisible',
-    configKey: 'annotations.enabled',
-    defaultValue: true,
-    accepts: isBoolean
-  },
-  setAttachmentLinkFormat: {
-    editorKey: 'attachmentLinkFormat',
-    configKey: 'attachments.linkFormat',
-    defaultValue: 'markdown',
-    accepts: value => value === 'markdown' || value === 'wikilink'
-  }
-};
-
-function isBoolean(value) {
-  return typeof value === 'boolean';
-}
-
 // Richdown editors by document uri, so the host can reach a webview that is
 // already open when another editor or a link targets its document.
 const richEditorSessions = new Map();
@@ -127,6 +106,12 @@ const aiReviewMarks = createAiReviewController(vscode, {
 const annotations = createAnnotationsController(vscode, {
   runGit: async (cwd, args, options) =>
     runGitCommand((await getGitApi())?.git?.path || 'git', cwd, args, options)
+});
+// Rich editor settings saved by the editor's settings menu (see
+// src/host/richEditorSettingMessages.js). The annotations switch is saved like
+// the title bar button and the commands: where the setting is set now.
+const richEditorSettingMessages = createRichEditorSettingMessages({
+  setAnnotationsEnabled: value => annotations.setEnabled(value)
 });
 
 function activate(context) {
@@ -2152,17 +2137,7 @@ class RichdownEditorProvider {
         return;
       }
 
-      const setting = Object.prototype.hasOwnProperty.call(richEditorSettingMessages, event.type)
-        ? richEditorSettingMessages[event.type]
-        : undefined;
-      if (setting) {
-        if (!setting.accepts(event.value)) {
-          return;
-        }
-        await vscode.workspace
-          .getConfiguration('richdown')
-          .update(setting.configKey, event.value, vscode.ConfigurationTarget.Global);
-      }
+      await saveRichEditorSettingMessage(vscode, richEditorSettingMessages, event);
     });
   }
 }

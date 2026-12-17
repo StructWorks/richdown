@@ -49224,6 +49224,31 @@
   var SHOWN_COMMENT = 140;
   var REPLACE_DELAY_MS = 250;
   var SOMEONE = "Someone";
+  var LABEL_ABOVE_BLOCK = 4;
+  var LABEL_ABOVE_INK = 6;
+  var POPOVER_MARGIN = 8;
+  function inkLabelPosition({ top: top2, points }) {
+    let minX = Infinity;
+    let minY = Infinity;
+    for (const point of points) {
+      if (point.x < minX) minX = point.x;
+      if (point.y < minY) minY = point.y;
+    }
+    if (!Number.isFinite(minY)) return { x: 0, y: top2 - LABEL_ABOVE_BLOCK };
+    return { x: minX, y: Math.min(top2 - LABEL_ABOVE_BLOCK, minY - LABEL_ABOVE_INK) };
+  }
+  function placePopover({ target, size, area, margin = POPOVER_MARGIN }) {
+    const fits = (value, extent, length) => Math.max(margin, Math.min(value, extent - length - margin));
+    let top2 = target.bottom + 6;
+    if (top2 + size.height > area.height - margin) {
+      const above = target.top - 6 - size.height;
+      if (above >= margin) top2 = above;
+    }
+    return {
+      left: fits(target.left, area.width, size.width),
+      top: fits(top2, area.height, size.height)
+    };
+  }
   function createAnnotationLayer({ isVisible = () => true } = {}) {
     const setAnnotationSets = StateEffect.define();
     const refreshAnnotations = StateEffect.define();
@@ -49374,8 +49399,6 @@
             write: (measured) => this.write(measured),
             key: this
           };
-          this.onScroll = () => view2.requestMeasure(this.measure);
-          view2.scrollDOM.addEventListener("scroll", this.onScroll, { passive: true });
           view2.requestMeasure(this.measure);
         }
         update(update) {
@@ -49393,6 +49416,20 @@
           )) {
             this.view.requestMeasure(this.measure);
           }
+          if (this.popover && !this.isCommentShown(update.state, this.popover.comment)) {
+            this.closePopover();
+          }
+        }
+        isCommentShown(state, id3) {
+          let shown = false;
+          state.field(commentsField, false)?.between(0, state.doc.length, (from3, to, value) => {
+            if (value.spec.widget?.comment?.id === id3) {
+              shown = true;
+              return false;
+            }
+            return void 0;
+          });
+          return shown;
         }
         read(view2) {
           const all = isVisible() ? view2.state.field(setsField, false) ?? [] : [];
@@ -49420,6 +49457,7 @@
                 y: top2 + y * geometry.width
               });
               const faded = Boolean(annotation.resolution);
+              const inked = [];
               for (const stroke of annotation.strokes) {
                 const points = [];
                 for (let i2 = 0; i2 + 2 < stroke.points.length; i2 += 3) {
@@ -49430,16 +49468,13 @@
                   });
                 }
                 shapes.push({ color: stroke.color, d: strokeOutline(points), faded, id: annotation.id });
+                inked.push(...points);
               }
-              const first = annotation.strokes[0];
-              const note = annotation.note ? `\u201C${annotation.note.length > 40 ? `${annotation.note.slice(0, 40).trimEnd()}\u2026` : annotation.note}\u201D` : "";
-              const label = [name2, note, describeResolution(annotation.resolution, { max: 48 })].filter(Boolean).join(" \xB7 ");
-              const at = toLayer(first.points[0], first.points[1]);
+              const label = [name2, describeResolution(annotation.resolution, { max: 48 })].filter(Boolean).join(" \xB7 ");
               labels.push({
                 name: label,
-                color: first.color,
-                x: at.x,
-                y: at.y - 8,
+                color: annotation.strokes[0].color,
+                ...inkLabelPosition({ top: top2, points: inked }),
                 faded,
                 id: annotation.id
               });
@@ -49507,6 +49542,7 @@
             chip.addEventListener("click", () => {
               if (hidden.has(author.id)) hidden.delete(author.id);
               else hidden.add(author.id);
+              this.closePopover();
               this.view.dispatch({ effects: refreshAnnotations.of(null) });
             });
             return chip;
@@ -49554,12 +49590,6 @@
             const done = describeResolution(annotation.resolution, { max: 60 });
             was.textContent = `Was on \u201C${excerpt}\u201D${done ? ` \xB7 ${done}` : ""}`;
             text2.append(who, was);
-            if (annotation.note && !isComment(annotation)) {
-              const note = document.createElement("span");
-              note.className = "cm-annotation-orphan-note";
-              note.textContent = annotation.note;
-              text2.append(note);
-            }
             item.append(preview, text2);
             list2.append(item);
           }
@@ -49613,12 +49643,24 @@
             ].filter(Boolean).join(" ");
             popover.append(status);
           }
+          popover.addEventListener("mousedown", (event) => event.stopPropagation());
+          popover.style.left = `${POPOVER_MARGIN}px`;
+          popover.style.top = `${POPOVER_MARGIN}px`;
+          this.view.dom.append(popover);
           const bounds = this.view.dom.getBoundingClientRect();
           const rect = target?.getBoundingClientRect?.() ?? bounds;
-          popover.style.left = `${Math.max(8, rect.left - bounds.left)}px`;
-          popover.style.top = `${Math.max(8, rect.bottom - bounds.top + 6)}px`;
-          popover.addEventListener("mousedown", (event) => event.stopPropagation());
-          this.view.dom.append(popover);
+          const size = popover.getBoundingClientRect();
+          const place = placePopover({
+            target: {
+              left: rect.left - bounds.left,
+              top: rect.top - bounds.top,
+              bottom: rect.bottom - bounds.top
+            },
+            size: { width: size.width, height: size.height },
+            area: { width: bounds.width, height: bounds.height }
+          });
+          popover.style.left = `${Math.round(place.left)}px`;
+          popover.style.top = `${Math.round(place.top)}px`;
           const onPointerDown = (event) => {
             if (!popover.contains(event.target) && event.target !== target) this.closePopover();
           };
@@ -49631,7 +49673,7 @@
           };
           document.addEventListener("pointerdown", onPointerDown, true);
           document.addEventListener("keydown", onKeyDown, true);
-          this.popover = { element: popover, onPointerDown, onKeyDown };
+          this.popover = { element: popover, comment: comment3.id, onPointerDown, onKeyDown };
         }
         closePopover() {
           if (!this.popover) return;
@@ -49642,7 +49684,6 @@
         }
         destroy() {
           clearTimeout(this.replaceTimer);
-          this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
           this.closePopover();
           this.layer.remove();
           this.bar.remove();
