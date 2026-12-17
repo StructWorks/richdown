@@ -2,6 +2,11 @@
 
 All notable changes to Richdown will be documented in this file.
 
+## 0.15.0 - 2026-12-17
+
+- Red-pen notes and typed comments written on a Markdown file in Richdown on the web or on the iPad are shown over the VS Code Rich Editor. They are read from `.richdown/annotations/<file>/<writer>.json` and follow the blocks they are anchored to as the document changes; the editor never changes them. Notes that have been dealt with (`resolution`) are faded and labeled with their status. A bar at the bottom left filters the notes by writer and lists the ones whose block can no longer be found under **Without a place**. Show or hide them at any time with the eye button in the editor title bar, `Richdown: Toggle Annotations`, `richdown.annotations.enabled`, or **Annotations** in the settings menu. Notes written elsewhere while a file is open appear without reopening it (#64).
+- The Marketplace description and the start of the README now say what Richdown is for: treating Markdown as a real document, reviewing what AI agents write as rendered Git diffs, editing Mermaid diagrams and tables by hand, and marking up specs with a red pen on the iPad for Claude Code to fix through the Richdown MCP server. The README gains a section on working with AI agents and links to the Mac, iPhone / iPad, and Web editions at richdown.app (#63).
+
 ## 0.14.1 - 2026-12-06
 
 - Wikilinks are drawn as links again, in the link color with an underline. Since 0.14.0 the `[note]` inside `[[note]]` was taken for plain bracketed text, which painted the link in the text color. An image embed on the caret's line is drawn like any other wikilink (#58).
