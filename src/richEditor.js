@@ -39,6 +39,7 @@ import { createAttachmentSupport } from "./rich-editor/presentation/codemirror/a
 import { blockSelectionHighlight } from "./rich-editor/presentation/codemirror/blockSelection.js";
 import { createGitDiffGutter } from "./rich-editor/presentation/codemirror/gitDiffGutter.js";
 import { createAiReviewGutter } from "./rich-editor/presentation/codemirror/aiReviewGutter.js";
+import { createAnnotationLayer } from "./rich-editor/presentation/codemirror/annotationLayer.js";
 import { createHeadingCursorFilter } from "./rich-editor/presentation/codemirror/headingCursor.js";
 import { createLintDecorations } from "./rich-editor/presentation/codemirror/lintDecorations.js";
 import { findLinkAtClick } from "./rich-editor/presentation/codemirror/links.js";
@@ -124,11 +125,24 @@ const aiReviewGutter = createAiReviewGutter({
   isEnabled: () => settings.aiReviewMarks,
 });
 let latestAiReviewLines = [];
+// Red-pen notes and typed comments from Richdown on the web and the iPad; the
+// host sends them as "annotations" messages. Shown while editing, whenever
+// the annotationsVisible setting is on (never in exports).
+const annotationLayer = createAnnotationLayer({
+  isVisible: () => settings.annotationsVisible,
+});
+let latestAnnotationSets = [];
 const lintDecorations = createLintDecorations();
 const settingsMenu = createSettingsMenuController({
   getSettings: () => settings,
   postMessage: (message) => host.postMessage(message),
-  refreshDecorations: () => previewExtensions.refresh(view),
+  refreshDecorations: () => {
+    previewExtensions.refresh(view);
+    if (!exportMode) {
+      annotationLayer.refresh(view);
+    }
+  },
+  hasAnnotations: () => host.initial.capabilities?.annotations === true,
 });
 // Exports have no host to resolve wikilink names, so links there stay plain.
 const wikilinkResolver = createWikilinkResolver({
@@ -319,6 +333,7 @@ queueMicrotask(() => {
                 // Read-only files cannot be reviewed here, so no marks.
                 ...(readOnly ? [] : [aiReviewGutter.extension]),
                 lintDecorations.extension,
+                annotationLayer.extension,
                 lineNumbers(),
                 history(),
                 // Stands in for highlightActiveLine(): the active line
@@ -465,6 +480,7 @@ queueMicrotask(() => {
         aiReviewGutter.update(view, latestAiReviewLines);
       }
       lintDecorations.update(view, latestLintDiagnostics);
+      annotationLayer.update(view, latestAnnotationSets);
       if (initialReveal) {
         // Applied before the first paint, so the editor opens at the target
         // instead of drawing the top of the document and then jumping.
@@ -560,6 +576,14 @@ host.onMessage((message) => {
     return;
   }
 
+  if (message.type === "annotations") {
+    latestAnnotationSets = message.sets || [];
+    if (!exportMode) {
+      annotationLayer.update(view, latestAnnotationSets);
+    }
+    return;
+  }
+
   if (message.type === "lintDiagnostics") {
     handleLintDiagnostics(message);
     return;
@@ -580,6 +604,9 @@ host.onMessage((message) => {
     settingsMenu.update();
     if (result.previewChanged) {
       previewExtensions.refresh(view);
+    }
+    if (!exportMode) {
+      annotationLayer.refresh(view);
     }
     return;
   }

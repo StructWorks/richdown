@@ -117,7 +117,7 @@
   var require_embedSections = __commonJS({
     "src/host/embedSections.js"(exports, module) {
       var FENCE4 = /^ {0,3}(`{3,}|~{3,})/;
-      var HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
+      var HEADING2 = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
       var BLOCK_ID2 = /(?:^|\s)\^([A-Za-z0-9-]+)\s*$/;
       function splitLines(markdown2) {
         return String(markdown2 ?? "").replace(/\r\n?/g, "\n").split("\n");
@@ -156,7 +156,7 @@
           if (code3.has(index)) {
             return;
           }
-          const match2 = HEADING.exec(text2);
+          const match2 = HEADING2.exec(text2);
           if (match2) {
             headings.push({ line: index, level: match2[1].length, text: normalizeHeading(match2[2]) });
           }
@@ -221,7 +221,7 @@
           return { from: end, to, marker };
         }
         let from3 = end;
-        while (from3 > 0 && !isBlank(from3 - 1) && !HEADING.test(lines[from3 - 1])) {
+        while (from3 > 0 && !isBlank(from3 - 1) && !HEADING2.test(lines[from3 - 1])) {
           from3 -= 1;
         }
         return { from: from3, to: end + 1, marker };
@@ -13244,9 +13244,9 @@
       return { topContainer, bottomContainer };
     }
   });
-  function getPanel(view2, panel) {
+  function getPanel(view2, panel2) {
     let plugin = view2.plugin(panelPlugin);
-    let index = plugin ? plugin.specs.indexOf(panel) : -1;
+    let index = plugin ? plugin.specs.indexOf(panel2) : -1;
     return index > -1 ? plugin.panels[index] : null;
   }
   var panelPlugin = /* @__PURE__ */ ViewPlugin.fromClass(class {
@@ -13282,17 +13282,17 @@
         let specs = input.filter((x) => x);
         let panels = [], top2 = [], bottom = [], mount = [];
         for (let spec of specs) {
-          let known = this.specs.indexOf(spec), panel;
+          let known = this.specs.indexOf(spec), panel2;
           if (known < 0) {
-            panel = spec(update.view);
-            mount.push(panel);
+            panel2 = spec(update.view);
+            mount.push(panel2);
           } else {
-            panel = this.panels[known];
-            if (panel.update)
-              panel.update(update);
+            panel2 = this.panels[known];
+            if (panel2.update)
+              panel2.update(update);
           }
-          panels.push(panel);
-          (panel.top ? top2 : bottom).push(panel);
+          panels.push(panel2);
+          (panel2.top ? top2 : bottom).push(panel2);
         }
         this.specs = specs;
         this.panels = panels;
@@ -13351,13 +13351,13 @@
         parent.insertBefore(this.dom, this.top ? parent.firstChild : null);
       }
       let curDOM = this.dom.firstChild;
-      for (let panel of this.panels) {
-        if (panel.dom.parentNode == this.dom) {
-          while (curDOM != panel.dom)
+      for (let panel2 of this.panels) {
+        if (panel2.dom.parentNode == this.dom) {
+          while (curDOM != panel2.dom)
             curDOM = rm(curDOM);
           curDOM = curDOM.nextSibling;
         } else {
-          this.dom.insertBefore(panel.dom, curDOM);
+          this.dom.insertBefore(panel2.dom, curDOM);
         }
       }
       while (curDOM)
@@ -13455,23 +13455,23 @@
         done(form);
       });
     }
-    let panel = crelt("div", content2, crelt("button", {
+    let panel2 = crelt("div", content2, crelt("button", {
       onclick: () => done(null),
       "aria-label": view2.state.phrase("close"),
       class: "cm-dialog-close",
       type: "button"
     }, ["\xD7"]));
     if (config.class)
-      panel.className = config.class;
-    panel.classList.add("cm-dialog");
+      panel2.className = config.class;
+    panel2.classList.add("cm-dialog");
     let focus = typeof config.focus == "string" ? content2.querySelector(config.focus) : config.focus ? content2.querySelector("input") || content2.querySelector("button") : null;
     function done(form) {
-      if (panel.contains(panel.ownerDocument.activeElement))
+      if (panel2.contains(panel2.ownerDocument.activeElement))
         view2.focus();
       result(form);
     }
     return {
-      dom: panel,
+      dom: panel2,
       top: config.top,
       mount: () => {
         if (focus) {
@@ -16873,6 +16873,17 @@
   function syntaxTree(state) {
     let field2 = state.field(Language.state, false);
     return field2 ? field2.tree : Tree.empty;
+  }
+  function ensureSyntaxTree(state, upto, timeout = 50) {
+    var _a2;
+    let parse = (_a2 = state.field(Language.state, false)) === null || _a2 === void 0 ? void 0 : _a2.context;
+    if (!parse)
+      return null;
+    let oldVieport = parse.viewport;
+    parse.updateViewport({ from: 0, to: upto });
+    let result = parse.isDone(upto) || parse.work(timeout, upto) ? parse.tree : null;
+    parse.updateViewport(oldVieport);
+    return result;
   }
   var DocInput = class {
     /**
@@ -28481,7 +28492,9 @@
       attachmentLinkFormat: normalizeAttachmentLinkFormat(
         nextSettings.attachmentLinkFormat
       ),
-      aiReviewMarks: nextSettings.aiReviewMarks !== false
+      aiReviewMarks: nextSettings.aiReviewMarks !== false,
+      // Red-pen notes and comments from Richdown on the web and the iPad.
+      annotationsVisible: nextSettings.annotationsVisible !== false
     };
   }
   function normalizeMermaidPreviewSize(value) {
@@ -48997,6 +49010,901 @@
     }
   });
 
+  // src/rich-editor/domain/annotations.js
+  var ANCHOR_TEXT = 200;
+  var MIN_SIMILARITY = 0.6;
+  var QUOTE_CONTEXT = 24;
+  var LISTS = /* @__PURE__ */ new Set(["BulletList", "OrderedList"]);
+  var HEADING = /^(ATXHeading\d|SetextHeading\d)$/;
+  var NOT_BLOCKS = /* @__PURE__ */ new Set([
+    "LinkReference",
+    "Comment",
+    "CommentBlock",
+    "ProcessingInstructionBlock"
+  ]);
+  function documentBlocks(state) {
+    const tree = ensureSyntaxTree(state, state.doc.length, 500) ?? syntaxTree(state);
+    const top2 = tree.topNode.getChild("Document") ?? tree.topNode;
+    const blocks = [];
+    let section = "";
+    const add2 = (node, type4) => {
+      blocks.push({
+        from: node.from,
+        to: node.to,
+        type: type4,
+        text: blockText(state.doc.sliceString(node.from, node.to)),
+        section
+      });
+    };
+    for (let node = top2.firstChild; node; node = node.nextSibling) {
+      if (NOT_BLOCKS.has(node.name) || node.name === "Frontmatter") continue;
+      if (LISTS.has(node.name)) {
+        for (let item = node.firstChild; item; item = item.nextSibling) {
+          if (item.name === "ListItem") add2(item, "ListItem");
+        }
+        continue;
+      }
+      add2(node, node.name);
+      if (HEADING.test(node.name)) section = blocks[blocks.length - 1].text;
+    }
+    return blocks;
+  }
+  function blockText(text2) {
+    return text2.replace(/\s+/g, " ").trim().slice(0, ANCHOR_TEXT);
+  }
+  function placeAnnotations(blocks, annotations) {
+    const byText = /* @__PURE__ */ new Map();
+    blocks.forEach((block2, index) => {
+      if (!byText.has(block2.text)) byText.set(block2.text, []);
+      byText.get(block2.text).push(index);
+    });
+    return annotations.map(({ anchor }) => {
+      const text2 = String(anchor?.text ?? "");
+      const same = byText.get(text2);
+      if (same) return same[Math.min(anchor.occurrence ?? 0, same.length - 1)];
+      let best = null;
+      let bestScore = 0;
+      blocks.forEach((block2, index) => {
+        const score2 = similarity(block2.text, text2);
+        if (score2 < MIN_SIMILARITY) return;
+        const ranked = score2 + (block2.type === anchor?.type ? 0.01 : 0) + (block2.section === anchor?.section ? 0.01 : 0);
+        if (ranked > bestScore) {
+          best = index;
+          bestScore = ranked;
+        }
+      });
+      return best;
+    });
+  }
+  function similarity(a2, b) {
+    if (a2 === b) return 1;
+    if (a2.length < 2 || b.length < 2) return 0;
+    const pairs = /* @__PURE__ */ new Map();
+    for (let index = 0; index < a2.length - 1; index += 1) {
+      const pair2 = a2.slice(index, index + 2);
+      pairs.set(pair2, (pairs.get(pair2) ?? 0) + 1);
+    }
+    let shared = 0;
+    for (let index = 0; index < b.length - 1; index += 1) {
+      const pair2 = b.slice(index, index + 2);
+      const count2 = pairs.get(pair2) ?? 0;
+      if (count2 > 0) {
+        pairs.set(pair2, count2 - 1);
+        shared += 1;
+      }
+    }
+    return 2 * shared / (a2.length - 1 + (b.length - 1));
+  }
+  function isComment(annotation) {
+    return annotation?.kind === "comment";
+  }
+  function findQuote(doc2, block2, mark) {
+    const exact = mark?.exact ?? "";
+    if (!exact || !block2) return null;
+    const start2 = block2.from;
+    const end = Math.min(doc2.length, block2.to + exact.length);
+    const text2 = doc2.sliceString(start2, end);
+    let best = null;
+    let bestScore = -1;
+    for (let at = text2.indexOf(exact); at !== -1 && at < block2.to - start2 + 1; at = text2.indexOf(exact, at + 1)) {
+      const from3 = start2 + at;
+      const to = from3 + exact.length;
+      const score2 = commonSuffix(doc2.sliceString(Math.max(0, from3 - QUOTE_CONTEXT), from3), mark.prefix ?? "") + commonPrefix(doc2.sliceString(to, Math.min(doc2.length, to + QUOTE_CONTEXT)), mark.suffix ?? "");
+      if (score2 > bestScore) {
+        best = { from: from3, to };
+        bestScore = score2;
+      }
+    }
+    return best;
+  }
+  function commonSuffix(a2, b) {
+    let n = 0;
+    while (n < a2.length && n < b.length && a2[a2.length - 1 - n] === b[b.length - 1 - n]) n += 1;
+    return n;
+  }
+  function commonPrefix(a2, b) {
+    let n = 0;
+    while (n < a2.length && n < b.length && a2[n] === b[n]) n += 1;
+    return n;
+  }
+  function describeResolution(resolution, { max = Infinity } = {}) {
+    if (!resolution) return "";
+    const status = resolution.status === "fixed" ? "\u2713 Fixed" : resolution.status === "declined" ? "\u2715 Declined" : `\u2713 ${capitalize(resolution.status)}`;
+    const comment3 = resolution.comment ?? "";
+    if (!comment3) return status;
+    const shown = comment3.length > max ? `${comment3.slice(0, max).trimEnd()}\u2026` : comment3;
+    return `${status}: ${shown}`;
+  }
+  function capitalize(word) {
+    return word ? word[0].toUpperCase() + word.slice(1) : "Resolved";
+  }
+  function strokeWidth(width, pressure) {
+    const p = Number.isFinite(pressure) ? Math.min(Math.max(pressure, 0), 1) : 0.5;
+    return width * (0.6 + 0.9 * Math.sqrt(p));
+  }
+  function strokeOutline(points) {
+    const list2 = points.filter(
+      (point) => [point.x, point.y, point.width].every(Number.isFinite)
+    );
+    if (!list2.length) return "";
+    const spread = Math.max(
+      ...list2.map((point) => Math.hypot(point.x - list2[0].x, point.y - list2[0].y))
+    );
+    if (spread < 0.5) {
+      const radius = Math.max(list2[0].width / 2, 0.5);
+      const { x, y } = list2[0];
+      return `M${num(x - radius)} ${num(y)}${arcTo({ x: x + radius, y }, radius)}${arcTo({ x: x - radius, y }, radius)}Z`;
+    }
+    return outlinePath(dropRepeats(list2));
+  }
+  function outlinePath(points) {
+    const left = [];
+    const right = [];
+    points.forEach((point, index) => {
+      const before = points[Math.max(index - 1, 0)];
+      const after = points[Math.min(index + 1, points.length - 1)];
+      const length = Math.hypot(after.x - before.x, after.y - before.y) || 1;
+      const normal4 = { x: -(after.y - before.y) / length, y: (after.x - before.x) / length };
+      const radius = Math.max(point.width / 2, 0.25);
+      left.push({ x: point.x + normal4.x * radius, y: point.y + normal4.y * radius, radius });
+      right.push({ x: point.x - normal4.x * radius, y: point.y - normal4.y * radius, radius });
+    });
+    const end = left.length - 1;
+    return [
+      `M${num(left[0].x)} ${num(left[0].y)}`,
+      smoothThrough(left),
+      arcTo(right[end], left[end].radius),
+      smoothThrough([...right].reverse()),
+      arcTo(left[0], left[0].radius),
+      "Z"
+    ].filter(Boolean).join("");
+  }
+  function smoothThrough(points) {
+    if (points.length < 2) return "";
+    let path = "";
+    for (let index = 1; index < points.length - 1; index += 1) {
+      const point = points[index];
+      const next2 = points[index + 1];
+      path += `Q${num(point.x)} ${num(point.y)} ${num((point.x + next2.x) / 2)} ${num((point.y + next2.y) / 2)}`;
+    }
+    const last2 = points[points.length - 1];
+    return `${path}L${num(last2.x)} ${num(last2.y)}`;
+  }
+  function arcTo(point, radius) {
+    return `A${num(radius)} ${num(radius)} 0 0 0 ${num(point.x)} ${num(point.y)}`;
+  }
+  function dropRepeats(points) {
+    return points.filter(
+      (point, index) => index === 0 || Math.hypot(point.x - points[index - 1].x, point.y - points[index - 1].y) >= 0.05
+    );
+  }
+  function num(value, digits = 1) {
+    return String(Number(value.toFixed(digits)));
+  }
+  function normalizeAnnotationSets(sets) {
+    if (!Array.isArray(sets)) return [];
+    return sets.filter(
+      (set) => set && typeof set === "object" && Array.isArray(set.annotations) && set.annotations.length > 0
+    ).map((set) => ({
+      author: {
+        id: String(set.author?.id ?? ""),
+        name: String(set.author?.name ?? "")
+      },
+      annotations: set.annotations.filter(
+        (annotation) => annotation && typeof annotation.id === "string" && annotation.anchor && typeof annotation.anchor === "object"
+      ).map((annotation) => ({
+        ...annotation,
+        strokes: Array.isArray(annotation.strokes) ? annotation.strokes : []
+      }))
+    })).filter((set) => set.annotations.length > 0);
+  }
+
+  // src/rich-editor/presentation/codemirror/annotationLayer.js
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  var SHOWN_COMMENT = 140;
+  var REPLACE_DELAY_MS = 250;
+  var SOMEONE = "Someone";
+  function createAnnotationLayer({ isVisible = () => true } = {}) {
+    const setAnnotationSets = StateEffect.define();
+    const refreshAnnotations = StateEffect.define();
+    const hidden = /* @__PURE__ */ new Set();
+    const setsField = StateField.define({
+      create: () => [],
+      update(value, transaction) {
+        for (const effect of transaction.effects) {
+          if (effect.is(setAnnotationSets)) return effect.value;
+        }
+        return value;
+      }
+    });
+    function shownSets(state) {
+      if (!isVisible()) return [];
+      return (state.field(setsField, false) ?? []).filter((set) => !hidden.has(set.author.id));
+    }
+    function placedComments(state) {
+      const comments = shownSets(state).flatMap(
+        (set) => set.annotations.filter(isComment).map((annotation) => ({ set, annotation }))
+      );
+      if (!comments.length) return [];
+      const blocks = documentBlocks(state);
+      const places = placeAnnotations(
+        blocks,
+        comments.map((comment3) => comment3.annotation)
+      );
+      return comments.flatMap((comment3, index) => {
+        const place = places[index];
+        if (place === null || place === void 0) return [];
+        const block2 = blocks[place];
+        const range = findQuote(state.doc, block2, comment3.annotation.marks?.[0]);
+        return [{ ...comment3, block: block2, range }];
+      });
+    }
+    function commentDecorations(state) {
+      const decorations2 = [];
+      for (const { set, annotation, block: block2, range } of placedComments(state)) {
+        const resolved = Boolean(annotation.resolution);
+        if (range) {
+          decorations2.push(
+            Decoration.mark({
+              class: `cm-annotation-commented${resolved ? " is-resolved" : ""}`,
+              attributes: { "data-comment": annotation.id }
+            }).range(range.from, range.to)
+          );
+        }
+        const at = range ? range.to : state.doc.lineAt(block2.from).to;
+        decorations2.push(
+          Decoration.widget({
+            widget: new CommentWidget({
+              id: annotation.id,
+              name: set.author.name || SOMEONE,
+              note: annotation.note ?? "",
+              quote: annotation.marks?.[0]?.exact ?? "",
+              resolution: annotation.resolution ?? null,
+              lost: !range
+            }),
+            side: 1
+          }).range(at)
+        );
+      }
+      return Decoration.set(decorations2, true);
+    }
+    const commentsField = StateField.define({
+      create: (state) => commentDecorations(state),
+      update(value, transaction) {
+        const changed = transaction.effects.some(
+          (effect) => effect.is(setAnnotationSets) || effect.is(refreshAnnotations)
+        );
+        if (changed) return commentDecorations(transaction.state);
+        return transaction.docChanged ? value.map(transaction.changes) : value;
+      },
+      provide: (field2) => EditorView.decorations.from(field2)
+    });
+    class CommentWidget extends WidgetType {
+      constructor(comment3) {
+        super();
+        this.comment = comment3;
+      }
+      eq(other) {
+        return JSON.stringify(other.comment) === JSON.stringify(this.comment);
+      }
+      toDOM(view2) {
+        const { id: id3, name: name2, note, resolution, lost } = this.comment;
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = `cm-annotation-comment${resolution ? " is-resolved" : ""}${lost ? " is-lost" : ""}`;
+        pill.dataset.comment = id3;
+        const done = describeResolution(resolution, { max: 60 });
+        pill.title = [
+          `${name2}: ${note}`,
+          lost ? "The text this was on was changed." : "",
+          done
+        ].filter(Boolean).join("\n");
+        pill.setAttribute("aria-label", `Comment by ${name2}: ${note}`);
+        const writer = document.createElement("strong");
+        writer.textContent = name2;
+        const text2 = document.createElement("span");
+        text2.className = "cm-annotation-comment-text";
+        text2.textContent = note.length > SHOWN_COMMENT ? `${note.slice(0, SHOWN_COMMENT).trimEnd()}\u2026` : note;
+        pill.append(writer, text2);
+        if (done) {
+          const status = document.createElement("span");
+          status.className = "cm-annotation-comment-status";
+          status.textContent = done;
+          pill.append(status);
+        }
+        pill.addEventListener("mousedown", (event) => event.preventDefault());
+        pill.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          view2.plugin(layerPlugin)?.openComment(this.comment, pill);
+        });
+        return pill;
+      }
+      ignoreEvent() {
+        return true;
+      }
+    }
+    const layerPlugin = ViewPlugin.fromClass(
+      class {
+        constructor(view2) {
+          this.view = view2;
+          this.layer = document.createElement("div");
+          this.layer.className = "cm-annotations";
+          this.layer.setAttribute("aria-hidden", "true");
+          view2.scrollDOM.append(this.layer);
+          this.bar = document.createElement("div");
+          this.bar.className = "cm-annotation-writers";
+          this.bar.setAttribute("role", "group");
+          this.bar.setAttribute("aria-label", "Annotations by writer");
+          this.bar.hidden = true;
+          view2.dom.append(this.bar);
+          this.showOrphans = false;
+          this.orphans = document.createElement("div");
+          this.orphans.className = "cm-annotation-orphans";
+          this.orphans.setAttribute("role", "dialog");
+          this.orphans.setAttribute("aria-label", "Annotations without a place");
+          this.orphans.hidden = true;
+          view2.dom.append(this.orphans);
+          this.popover = null;
+          this.drawn = "";
+          this.barKey = "";
+          this.replaceTimer = void 0;
+          this.measure = {
+            read: (v) => this.read(v),
+            write: (measured) => this.write(measured),
+            key: this
+          };
+          this.onScroll = () => view2.requestMeasure(this.measure);
+          view2.scrollDOM.addEventListener("scroll", this.onScroll, { passive: true });
+          view2.requestMeasure(this.measure);
+        }
+        update(update) {
+          if (update.docChanged) {
+            clearTimeout(this.replaceTimer);
+            this.replaceTimer = setTimeout(() => {
+              this.replaceTimer = void 0;
+              if ((update.view.state.field(setsField, false) ?? []).length) {
+                update.view.dispatch({ effects: refreshAnnotations.of(null) });
+              }
+            }, REPLACE_DELAY_MS);
+          }
+          if (update.docChanged || update.geometryChanged || update.viewportChanged || update.startState.field(setsField, false) !== update.state.field(setsField, false) || update.transactions.some(
+            (transaction) => transaction.effects.some((effect) => effect.is(refreshAnnotations))
+          )) {
+            this.view.requestMeasure(this.measure);
+          }
+        }
+        read(view2) {
+          const all = isVisible() ? view2.state.field(setsField, false) ?? [] : [];
+          const empty2 = { shapes: [], labels: [], writers: all, orphans: [] };
+          const sets = all.filter((set) => !hidden.has(set.author.id));
+          if (!sets.length) return empty2;
+          const blocks = documentBlocks(view2.state);
+          const geometry = measureGeometry(view2);
+          const shapes = [];
+          const labels = [];
+          const orphans = [];
+          for (const set of sets) {
+            const name2 = set.author.name || SOMEONE;
+            const places = placeAnnotations(blocks, set.annotations);
+            set.annotations.forEach((annotation, index) => {
+              const place = places[index];
+              if (place === null || place === void 0) {
+                orphans.push({ annotation, name: name2 });
+                return;
+              }
+              if (isComment(annotation) || !geometry || !annotation.strokes.length) return;
+              const top2 = geometry.blockTop(blocks[place]);
+              const toLayer = (x, y) => ({
+                x: geometry.left + x * geometry.width,
+                y: top2 + y * geometry.width
+              });
+              const faded = Boolean(annotation.resolution);
+              for (const stroke of annotation.strokes) {
+                const points = [];
+                for (let i2 = 0; i2 + 2 < stroke.points.length; i2 += 3) {
+                  const point = toLayer(stroke.points[i2], stroke.points[i2 + 1]);
+                  points.push({
+                    ...point,
+                    width: strokeWidth(stroke.width * geometry.width, stroke.points[i2 + 2])
+                  });
+                }
+                shapes.push({ color: stroke.color, d: strokeOutline(points), faded, id: annotation.id });
+              }
+              const first = annotation.strokes[0];
+              const note = annotation.note ? `\u201C${annotation.note.length > 40 ? `${annotation.note.slice(0, 40).trimEnd()}\u2026` : annotation.note}\u201D` : "";
+              const label = [name2, note, describeResolution(annotation.resolution, { max: 48 })].filter(Boolean).join(" \xB7 ");
+              const at = toLayer(first.points[0], first.points[1]);
+              labels.push({
+                name: label,
+                color: first.color,
+                x: at.x,
+                y: at.y - 8,
+                faded,
+                id: annotation.id
+              });
+            });
+          }
+          return { shapes, labels, writers: all, orphans };
+        }
+        write({ shapes, labels, writers, orphans }) {
+          this.renderBar(writers, orphans);
+          const key = JSON.stringify([shapes, labels]);
+          if (key === this.drawn) return;
+          this.drawn = key;
+          if (!shapes.length && !labels.length) {
+            this.layer.replaceChildren();
+            return;
+          }
+          const svg = document.createElementNS(SVG_NS, "svg");
+          svg.setAttribute("class", "cm-annotations-svg");
+          for (const { color, d: d3, faded, id: id3 } of shapes) {
+            const path = document.createElementNS(SVG_NS, "path");
+            path.setAttribute("d", d3);
+            path.setAttribute("fill", color);
+            path.setAttribute("data-annotation", id3);
+            if (faded) path.setAttribute("fill-opacity", "0.3");
+            svg.append(path);
+          }
+          for (const { name: name2, color, x, y, faded, id: id3 } of labels) {
+            const text2 = document.createElementNS(SVG_NS, "text");
+            text2.setAttribute("class", `cm-annotation-name${faded ? " is-resolved" : ""}`);
+            text2.setAttribute("x", String(Math.round(x)));
+            text2.setAttribute("y", String(Math.round(y)));
+            text2.setAttribute("fill", color);
+            text2.setAttribute("data-annotation", id3);
+            text2.textContent = name2;
+            svg.append(text2);
+          }
+          this.layer.replaceChildren(svg);
+        }
+        // A chip per writer (showing or hiding theirs), and one for the notes
+        // without a place, if any.
+        renderBar(writers, orphans) {
+          const key = JSON.stringify([
+            writers.map((set) => [set.author.id, set.author.name, hidden.has(set.author.id)]),
+            orphans.map(({ annotation, name: name2 }) => [annotation.id, name2, annotation.note, annotation.resolution]),
+            this.showOrphans
+          ]);
+          if (key === this.barKey) return;
+          this.barKey = key;
+          if (!orphans.length) this.showOrphans = false;
+          this.bar.hidden = writers.length === 0;
+          if (this.bar.hidden) this.closePopover();
+          const chips = writers.map(({ author, annotations }) => {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "cm-annotation-writer";
+            chip.dataset.writer = author.id;
+            const shown = !hidden.has(author.id);
+            const name2 = author.name || SOMEONE;
+            chip.setAttribute("aria-pressed", String(shown));
+            chip.title = shown ? `Hide what ${name2} wrote` : `Show what ${name2} wrote`;
+            const color = annotations.find((annotation) => annotation.strokes?.[0])?.strokes[0].color;
+            chip.style.setProperty("--writer", color ?? "#e6a000");
+            chip.textContent = name2;
+            chip.addEventListener("mousedown", (event) => event.preventDefault());
+            chip.addEventListener("click", () => {
+              if (hidden.has(author.id)) hidden.delete(author.id);
+              else hidden.add(author.id);
+              this.view.dispatch({ effects: refreshAnnotations.of(null) });
+            });
+            return chip;
+          });
+          if (orphans.length) {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "cm-annotation-writer cm-annotation-orphan-chip";
+            chip.setAttribute("aria-expanded", String(this.showOrphans));
+            chip.title = "Notes whose text was changed or removed";
+            chip.textContent = `Without a place (${orphans.length})`;
+            chip.addEventListener("mousedown", (event) => event.preventDefault());
+            chip.addEventListener("click", () => {
+              this.showOrphans = !this.showOrphans;
+              this.barKey = "";
+              this.view.requestMeasure(this.measure);
+            });
+            chips.push(chip);
+          }
+          this.bar.replaceChildren(...chips);
+          this.renderOrphans(orphans);
+        }
+        // Each note without a place, with the text it was on. Read only.
+        renderOrphans(orphans) {
+          this.orphans.hidden = !this.showOrphans || !orphans.length;
+          if (this.orphans.hidden) {
+            this.orphans.replaceChildren();
+            return;
+          }
+          const title = document.createElement("p");
+          title.className = "cm-annotation-orphans-title";
+          title.textContent = "The text these were written on was changed or removed.";
+          const list2 = document.createElement("ul");
+          for (const { annotation, name: name2 } of orphans) {
+            const item = document.createElement("li");
+            item.dataset.annotation = annotation.id;
+            const preview = isComment(annotation) ? commentPreview(annotation) : strokesPreview(annotation.strokes);
+            const text2 = document.createElement("div");
+            text2.className = "cm-annotation-orphan-text";
+            const who = document.createElement("strong");
+            who.textContent = name2;
+            const was = document.createElement("span");
+            const anchorText = annotation.anchor?.text ?? "";
+            const excerpt = anchorText.length > 60 ? `${anchorText.slice(0, 60)}\u2026` : anchorText;
+            const done = describeResolution(annotation.resolution, { max: 60 });
+            was.textContent = `Was on \u201C${excerpt}\u201D${done ? ` \xB7 ${done}` : ""}`;
+            text2.append(who, was);
+            if (annotation.note && !isComment(annotation)) {
+              const note = document.createElement("span");
+              note.className = "cm-annotation-orphan-note";
+              note.textContent = annotation.note;
+              text2.append(note);
+            }
+            item.append(preview, text2);
+            list2.append(item);
+          }
+          this.orphans.replaceChildren(title, list2);
+        }
+        // The whole of a comment that was clicked.
+        openComment(comment3, target) {
+          this.closePopover();
+          const popover = document.createElement("div");
+          popover.className = "cm-annotation-popover";
+          popover.setAttribute("role", "dialog");
+          popover.setAttribute("aria-label", `Comment by ${comment3.name}`);
+          const header2 = document.createElement("div");
+          header2.className = "cm-annotation-popover-header";
+          const who = document.createElement("strong");
+          who.textContent = comment3.name;
+          const close = document.createElement("button");
+          close.type = "button";
+          close.className = "cm-annotation-popover-close";
+          close.setAttribute("aria-label", "Close");
+          close.textContent = "\xD7";
+          close.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.closePopover();
+          });
+          header2.append(who, close);
+          popover.append(header2);
+          if (comment3.quote) {
+            const quote2 = document.createElement("blockquote");
+            quote2.className = "cm-annotation-popover-quote";
+            quote2.textContent = comment3.quote;
+            popover.append(quote2);
+          }
+          const body2 = document.createElement("p");
+          body2.className = "cm-annotation-popover-note";
+          body2.textContent = comment3.note;
+          popover.append(body2);
+          if (comment3.lost) {
+            const lost = document.createElement("p");
+            lost.className = "cm-annotation-popover-meta";
+            lost.textContent = "The text this was on was changed.";
+            popover.append(lost);
+          }
+          if (comment3.resolution) {
+            const status = document.createElement("p");
+            status.className = "cm-annotation-popover-status";
+            status.textContent = [
+              describeResolution(comment3.resolution),
+              comment3.resolution.by ? `\u2014 ${comment3.resolution.by}` : ""
+            ].filter(Boolean).join(" ");
+            popover.append(status);
+          }
+          const bounds = this.view.dom.getBoundingClientRect();
+          const rect = target?.getBoundingClientRect?.() ?? bounds;
+          popover.style.left = `${Math.max(8, rect.left - bounds.left)}px`;
+          popover.style.top = `${Math.max(8, rect.bottom - bounds.top + 6)}px`;
+          popover.addEventListener("mousedown", (event) => event.stopPropagation());
+          this.view.dom.append(popover);
+          const onPointerDown = (event) => {
+            if (!popover.contains(event.target) && event.target !== target) this.closePopover();
+          };
+          const onKeyDown = (event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              this.closePopover();
+            }
+          };
+          document.addEventListener("pointerdown", onPointerDown, true);
+          document.addEventListener("keydown", onKeyDown, true);
+          this.popover = { element: popover, onPointerDown, onKeyDown };
+        }
+        closePopover() {
+          if (!this.popover) return;
+          this.popover.element.remove();
+          document.removeEventListener("pointerdown", this.popover.onPointerDown, true);
+          document.removeEventListener("keydown", this.popover.onKeyDown, true);
+          this.popover = null;
+        }
+        destroy() {
+          clearTimeout(this.replaceTimer);
+          this.view.scrollDOM.removeEventListener("scroll", this.onScroll);
+          this.closePopover();
+          this.layer.remove();
+          this.bar.remove();
+          this.orphans.remove();
+        }
+      }
+    );
+    return {
+      extension: [setsField, commentsField, layerPlugin, layerTheme],
+      // Replaces the annotations shown with the host's.
+      update(view2, sets) {
+        if (!view2) return;
+        view2.dispatch({ effects: setAnnotationSets.of(normalizeAnnotationSets(sets)) });
+      },
+      // Places everything again (the setting changed).
+      refresh(view2) {
+        if (!view2) return;
+        view2.dispatch({ effects: refreshAnnotations.of(null) });
+      },
+      // Draws now rather than at the next measure: for tests.
+      drawNow(view2) {
+        const plugin = view2?.plugin(layerPlugin);
+        if (plugin) plugin.write(plugin.read(view2));
+      },
+      sets(view2) {
+        return view2?.state.field(setsField, false) ?? [];
+      }
+    };
+  }
+  function measureGeometry(view2) {
+    const content2 = view2.contentDOM;
+    const rect = content2.getBoundingClientRect();
+    const style2 = getComputedStyle(content2);
+    const paddingLeft = parseFloat(style2.paddingLeft || "0") || 0;
+    const paddingRight = parseFloat(style2.paddingRight || "0") || 0;
+    const width = rect.width - paddingLeft - paddingRight;
+    if (!(width > 0)) return null;
+    const scroller = view2.scrollDOM.getBoundingClientRect();
+    const offsetX = view2.scrollDOM.scrollLeft - scroller.left;
+    const offsetY = view2.scrollDOM.scrollTop - scroller.top;
+    return {
+      left: rect.left + paddingLeft + offsetX,
+      width,
+      blockTop: (block2) => view2.documentTop + view2.lineBlockAt(block2.from).top + offsetY
+    };
+  }
+  function commentPreview(annotation) {
+    const box = document.createElement("div");
+    box.className = "cm-annotation-orphan-preview cm-annotation-orphan-comment";
+    box.textContent = annotation.note ?? "";
+    return box;
+  }
+  var PREVIEW = { width: 120, height: 64, pad: 6 };
+  function strokesPreview(strokes) {
+    const xs = [];
+    const ys = [];
+    for (const stroke of strokes) {
+      for (let i2 = 0; i2 + 2 < stroke.points.length; i2 += 3) {
+        xs.push(stroke.points[i2]);
+        ys.push(stroke.points[i2 + 1]);
+      }
+    }
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("class", "cm-annotation-orphan-preview");
+    svg.setAttribute("viewBox", `0 0 ${PREVIEW.width} ${PREVIEW.height}`);
+    svg.setAttribute("aria-hidden", "true");
+    if (!xs.length) return svg;
+    const minX = Math.min(...xs);
+    const minY = Math.min(...ys);
+    const spanX = Math.max(Math.max(...xs) - minX, 1e-3);
+    const spanY = Math.max(Math.max(...ys) - minY, 1e-3);
+    const scale = Math.min(
+      (PREVIEW.width - PREVIEW.pad * 2) / spanX,
+      (PREVIEW.height - PREVIEW.pad * 2) / spanY,
+      400
+    );
+    const offsetX = (PREVIEW.width - spanX * scale) / 2;
+    const offsetY = (PREVIEW.height - spanY * scale) / 2;
+    for (const stroke of strokes) {
+      const points = [];
+      for (let i2 = 0; i2 + 2 < stroke.points.length; i2 += 3) {
+        points.push({
+          x: offsetX + (stroke.points[i2] - minX) * scale,
+          y: offsetY + (stroke.points[i2 + 1] - minY) * scale,
+          width: Math.max(strokeWidth(stroke.width * scale, stroke.points[i2 + 2]), 1)
+        });
+      }
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", strokeOutline(points));
+      path.setAttribute("fill", stroke.color);
+      svg.append(path);
+    }
+    return svg;
+  }
+  var panel = "var(--vscode-editorWidget-background, var(--rip-bg, #202224))";
+  var border = "var(--rip-border, var(--vscode-editorWidget-border, #454545))";
+  var muted = "var(--vscode-descriptionForeground, #9b9891)";
+  var font = "var(--vscode-font-family, system-ui, sans-serif)";
+  var layerTheme = EditorView.baseTheme({
+    ".cm-annotations": {
+      position: "absolute",
+      top: "0",
+      left: "0",
+      width: "0",
+      height: "0",
+      overflow: "visible",
+      pointerEvents: "none",
+      zIndex: "3"
+    },
+    ".cm-annotations-svg": {
+      position: "absolute",
+      top: "0",
+      left: "0",
+      width: "1px",
+      height: "1px",
+      overflow: "visible",
+      pointerEvents: "none"
+    },
+    ".cm-annotation-name": {
+      font: `600 11px ${font}`,
+      paintOrder: "stroke",
+      stroke: "var(--rip-bg, var(--vscode-editor-background, #151617))",
+      strokeWidth: "3px"
+    },
+    ".cm-annotation-name.is-resolved": { opacity: "0.75" },
+    ".cm-annotation-writers": {
+      position: "absolute",
+      left: "14px",
+      bottom: "14px",
+      zIndex: "5",
+      display: "flex",
+      flexWrap: "wrap",
+      gap: "6px",
+      maxWidth: "calc(100% - 120px)",
+      opacity: "0.85"
+    },
+    ".cm-annotation-writers:hover": { opacity: "1" },
+    ".cm-annotation-writers[hidden], .cm-annotation-orphans[hidden]": { display: "none" },
+    ".cm-annotation-writer": {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "6px",
+      padding: "3px 9px",
+      border: `1px solid ${border}`,
+      borderRadius: "999px",
+      background: panel,
+      color: "inherit",
+      font: `500 11px ${font}`,
+      cursor: "pointer"
+    },
+    ".cm-annotation-writer::before": {
+      content: '""',
+      width: "8px",
+      height: "8px",
+      borderRadius: "50%",
+      background: "var(--writer)"
+    },
+    ".cm-annotation-writer[aria-pressed=false]": { opacity: "0.5", textDecoration: "line-through" },
+    ".cm-annotation-orphan-chip::before": { background: muted },
+    ".cm-annotation-orphans": {
+      position: "absolute",
+      left: "14px",
+      bottom: "48px",
+      zIndex: "6",
+      width: "min(360px, calc(100% - 28px))",
+      maxHeight: "50%",
+      overflowY: "auto",
+      padding: "10px",
+      borderRadius: "10px",
+      border: `1px solid ${border}`,
+      background: panel,
+      boxShadow: "0 12px 32px -12px rgba(0, 0, 0, 0.55)",
+      font: `12px ${font}`
+    },
+    ".cm-annotation-orphans-title": { margin: "2px 4px 8px", color: muted },
+    ".cm-annotation-orphans ul": { listStyle: "none", margin: "0", padding: "0", display: "grid", gap: "8px" },
+    ".cm-annotation-orphans li": { display: "flex", alignItems: "center", gap: "10px" },
+    ".cm-annotation-orphan-preview": {
+      flex: "0 0 auto",
+      width: "120px",
+      height: "64px",
+      borderRadius: "6px",
+      background: "var(--rip-bg, var(--vscode-editor-background, #151617))",
+      border: `1px solid ${border}`
+    },
+    ".cm-annotation-orphan-comment": {
+      boxSizing: "border-box",
+      padding: "6px 8px",
+      overflow: "hidden",
+      lineHeight: "1.35"
+    },
+    ".cm-annotation-orphan-text": { flex: "1", minWidth: "0", display: "grid", gap: "2px" },
+    ".cm-annotation-orphan-text span": { color: muted, overflowWrap: "anywhere" },
+    ".cm-annotation-commented": {
+      backgroundColor: "rgba(255, 196, 0, 0.28)",
+      borderBottom: "2px solid rgba(230, 160, 0, 0.85)"
+    },
+    ".cm-annotation-commented.is-resolved": {
+      backgroundColor: "rgba(255, 196, 0, 0.1)",
+      borderBottomColor: "rgba(230, 160, 0, 0.35)"
+    },
+    ".cm-annotation-comment": {
+      display: "inline-flex",
+      alignItems: "baseline",
+      flexWrap: "wrap",
+      gap: "0 6px",
+      maxWidth: "min(36em, 100%)",
+      margin: "0 2px 0 6px",
+      padding: "1px 8px",
+      border: "1px solid rgba(230, 160, 0, 0.6)",
+      borderRadius: "10px",
+      background: "rgba(255, 196, 0, 0.14)",
+      color: "inherit",
+      font: `500 0.8em/1.45 ${font}`,
+      textAlign: "left",
+      verticalAlign: "baseline",
+      whiteSpace: "normal",
+      cursor: "pointer"
+    },
+    ".cm-annotation-comment strong": { fontWeight: "700" },
+    ".cm-annotation-comment-text": { overflowWrap: "anywhere" },
+    ".cm-annotation-comment-status": { color: muted },
+    ".cm-annotation-comment.is-resolved": { opacity: "0.6" },
+    ".cm-annotation-comment.is-lost": { borderStyle: "dashed" },
+    ".cm-annotation-popover": {
+      position: "absolute",
+      zIndex: "500",
+      width: "min(360px, calc(100% - 16px))",
+      maxHeight: "50vh",
+      overflowY: "auto",
+      padding: "8px 10px",
+      borderRadius: "8px",
+      border: `1px solid ${border}`,
+      background: panel,
+      boxShadow: "0 8px 24px rgba(0, 0, 0, 0.3)",
+      font: `12px/1.5 ${font}`
+    },
+    ".cm-annotation-popover-header": {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: "8px"
+    },
+    ".cm-annotation-popover-close": {
+      border: "0",
+      background: "transparent",
+      color: "inherit",
+      font: "inherit",
+      fontSize: "16px",
+      cursor: "pointer"
+    },
+    ".cm-annotation-popover-quote": {
+      margin: "6px 0",
+      padding: "0 0 0 8px",
+      borderLeft: "3px solid rgba(230, 160, 0, 0.85)",
+      color: muted,
+      whiteSpace: "pre-wrap"
+    },
+    ".cm-annotation-popover-note": { margin: "6px 0", whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+    ".cm-annotation-popover-meta, .cm-annotation-popover-status": { margin: "4px 0 0", color: muted }
+  });
+
   // src/rich-editor/presentation/codemirror/headingCursor.js
   var headingPrefixPattern = /^(\s{0,3})(#{1,6})(\s*)/;
   function createHeadingCursorFilter({ isLineFocused: isLineFocused2 }) {
@@ -58190,11 +59098,11 @@ ${rowText}` },
     const status = document.createElement("div");
     status.className = "cm-mermaid-surface-status";
     status.setAttribute("role", "status");
-    const panel = document.createElement("div");
-    panel.className = "cm-mermaid-surface-panel";
-    panel.hidden = true;
+    const panel2 = document.createElement("div");
+    panel2.className = "cm-mermaid-surface-panel";
+    panel2.hidden = true;
     viewport.append(stage, connector, renameInput, templates);
-    root2.append(toolbar, viewport, panel, status);
+    root2.append(toolbar, viewport, panel2, status);
     const controller = new MermaidViewportController(viewport, stage, {
       maxScale: 6,
       fitMaxScale: variant === "modal" ? 1.6 : 1,
@@ -58325,11 +59233,11 @@ ${rowText}` },
     }
     function syncTable() {
       const visible = Boolean(tableSpec && state.tableOpen);
-      panel.hidden = !visible;
+      panel2.hidden = !visible;
       root2.classList.toggle("has-panel", visible);
       if (!visible) {
         tableEditor = null;
-        panel.replaceChildren();
+        panel2.replaceChildren();
         return;
       }
       if (!tableEditor || tableEditor.spec !== tableSpec) {
@@ -58340,7 +59248,7 @@ ${rowText}` },
           revealLine
         });
         tableEditor = { ...editor, spec: tableSpec };
-        panel.replaceChildren(editor.element);
+        panel2.replaceChildren(editor.element);
         return;
       }
       tableEditor.refresh();
@@ -63611,9 +64519,9 @@ ${rowText}` },
     return curState ? curState.query.spec : defaultQuery(state);
   }
   var SearchState = class {
-    constructor(query, panel) {
+    constructor(query, panel2) {
       this.query = query;
-      this.panel = panel;
+      this.panel = panel2;
     }
   };
   var matchMark = /* @__PURE__ */ Decoration.mark({ class: "cm-searchMatch" });
@@ -63628,8 +64536,8 @@ ${rowText}` },
       if (state != update.startState.field(searchState) || update.docChanged || update.selectionSet || update.viewportChanged)
         this.decorations = this.highlight(state);
     }
-    highlight({ query, panel }) {
-      if (!panel || !query.spec.valid)
+    highlight({ query, panel: panel2 }) {
+      if (!panel2 || !query.spec.valid)
         return Decoration.none;
       let { view: view2 } = this;
       let builder = new RangeSetBuilder();
@@ -63781,8 +64689,8 @@ ${rowText}` },
     });
   }
   function getSearchInput(view2) {
-    let panel = getPanel(view2, createSearchPanel);
-    return panel && panel.dom.querySelector("[main-field]");
+    let panel2 = getPanel(view2, createSearchPanel);
+    return panel2 && panel2.dom.querySelector("[main-field]");
   }
   function selectSearchInput(view2) {
     let input = getSearchInput(view2);
@@ -63812,8 +64720,8 @@ ${rowText}` },
     let state = view2.state.field(searchState, false);
     if (!state || !state.panel)
       return false;
-    let panel = getPanel(view2, createSearchPanel);
-    if (panel && panel.dom.contains(view2.root.activeElement))
+    let panel2 = getPanel(view2, createSearchPanel);
+    if (panel2 && panel2.dom.contains(view2.root.activeElement))
       view2.focus();
     view2.dispatch({ effects: togglePanel.of(false) });
     return true;
@@ -64511,12 +65419,15 @@ ${rowText}` },
   var BOOLEAN_TOGGLES = {
     mathPreview: { label: "Math", message: "setMathPreview" },
     showWhitespace: { label: "Show whitespace", message: "setShowWhitespace" },
-    aiReviewMarks: { label: "AI review marks", message: "setAiReviewMarks" }
+    aiReviewMarks: { label: "AI review marks", message: "setAiReviewMarks" },
+    annotationsVisible: { label: "Annotations", message: "setAnnotationsVisible" }
   };
   function createSettingsMenuController({
     getSettings,
     postMessage,
-    refreshDecorations
+    refreshDecorations,
+    // Hosts that send annotations (VS Code) get the switch that shows them.
+    hasAnnotations = () => false
   }) {
     let lastActionKey = "";
     let lastActionTime = 0;
@@ -64694,6 +65605,7 @@ ${rowText}` },
         <div class="cm-settings-menu-title">Writing</div>
         ${renderToggle("showWhitespace", settings2)}
         ${renderToggle("aiReviewMarks", settings2)}
+        ${hasAnnotations() ? renderToggle("annotationsVisible", settings2) : ""}
       </div>
       <div class="cm-settings-section">
         <div class="cm-settings-menu-title">Mermaid</div>
@@ -67816,11 +68728,21 @@ ${rowText}` },
     isEnabled: () => settings.aiReviewMarks
   });
   var latestAiReviewLines = [];
+  var annotationLayer = createAnnotationLayer({
+    isVisible: () => settings.annotationsVisible
+  });
+  var latestAnnotationSets = [];
   var lintDecorations = createLintDecorations();
   var settingsMenu = createSettingsMenuController({
     getSettings: () => settings,
     postMessage: (message) => host.postMessage(message),
-    refreshDecorations: () => previewExtensions.refresh(view)
+    refreshDecorations: () => {
+      previewExtensions.refresh(view);
+      if (!exportMode) {
+        annotationLayer.refresh(view);
+      }
+    },
+    hasAnnotations: () => host.initial.capabilities?.annotations === true
   });
   var wikilinkResolver = createWikilinkResolver({
     postMessage: (message) => {
@@ -67984,6 +68906,7 @@ ${rowText}` },
               // Read-only files cannot be reviewed here, so no marks.
               ...readOnly2 ? [] : [aiReviewGutter.extension],
               lintDecorations.extension,
+              annotationLayer.extension,
               lineNumbers(),
               history(),
               // Stands in for highlightActiveLine(): the active line
@@ -68121,6 +69044,7 @@ ${rowText}` },
           aiReviewGutter.update(view, latestAiReviewLines);
         }
         lintDecorations.update(view, latestLintDiagnostics);
+        annotationLayer.update(view, latestAnnotationSets);
         if (initialReveal) {
           revealInEditor(view, initialReveal);
         }
@@ -68198,6 +69122,13 @@ ${rowText}` },
       }
       return;
     }
+    if (message.type === "annotations") {
+      latestAnnotationSets = message.sets || [];
+      if (!exportMode) {
+        annotationLayer.update(view, latestAnnotationSets);
+      }
+      return;
+    }
     if (message.type === "lintDiagnostics") {
       handleLintDiagnostics(message);
       return;
@@ -68216,6 +69147,9 @@ ${rowText}` },
       settingsMenu.update();
       if (result.previewChanged) {
         previewExtensions.refresh(view);
+      }
+      if (!exportMode) {
+        annotationLayer.refresh(view);
       }
       return;
     }

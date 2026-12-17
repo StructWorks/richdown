@@ -23,6 +23,7 @@ const defaults = {
   showWhitespace: false,
   attachmentLinkFormat: "markdown",
   aiReviewMarks: true,
+  annotationsVisible: true,
 };
 
 describe("normalizeRichEditorSettings", () => {
@@ -46,6 +47,7 @@ describe("normalizeRichEditorSettings", () => {
       showWhitespace: true,
       attachmentLinkFormat: "wikilink",
       aiReviewMarks: false,
+      annotationsVisible: false,
     };
     expect(normalizeRichEditorSettings(explicit)).toEqual(explicit);
   });
@@ -59,6 +61,7 @@ describe("normalizeRichEditorSettings", () => {
         gherkinPreview: "false",
         mathPreview: "false",
         aiReviewMarks: 0,
+        annotationsVisible: "false",
       }),
     ).toEqual(defaults);
   });

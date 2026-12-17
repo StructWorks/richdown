@@ -31,6 +31,8 @@ export function normalizeRichEditorSettings(nextSettings = {}) {
       nextSettings.attachmentLinkFormat,
     ),
     aiReviewMarks: nextSettings.aiReviewMarks !== false,
+    // Red-pen notes and comments from Richdown on the web and the iPad.
+    annotationsVisible: nextSettings.annotationsVisible !== false,
   };
 }
 

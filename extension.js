@@ -42,6 +42,7 @@ const {
   uniqueAttachmentName
 } = require('./src/host/attachments');
 const { createAiReviewController } = require('./src/host/aiReviewController');
+const { createAnnotationsController } = require('./src/host/annotationsController');
 
 const richEditorViewType = 'richdown.richEditor';
 const legacyMarkdownEditorAssociationPatterns = ['*.md', '*.markdown'];
@@ -67,6 +68,12 @@ const richEditorSettingMessages = {
   setMathPreview: { editorKey: 'mathPreview', configKey: 'mathPreview', defaultValue: true, accepts: isBoolean },
   setShowWhitespace: { editorKey: 'showWhitespace', configKey: 'showWhitespace', defaultValue: false, accepts: isBoolean },
   setAiReviewMarks: { editorKey: 'aiReviewMarks', configKey: 'aiReview.enabled', defaultValue: true, accepts: isBoolean },
+  setAnnotationsVisible: {
+    editorKey: 'annotationsVisible',
+    configKey: 'annotations.enabled',
+    defaultValue: true,
+    accepts: isBoolean
+  },
   setAttachmentLinkFormat: {
     editorKey: 'attachmentLinkFormat',
     configKey: 'attachments.linkFormat',
@@ -115,6 +122,12 @@ const aiReviewMarks = createAiReviewController(vscode, {
     runGitCommand((await getGitApi())?.git?.path || 'git', cwd, args, options),
   getGitApi
 });
+// Red-pen annotations and typed comments from Richdown on the web and the
+// iPad, shown over the editor (see src/host/annotationsController.js).
+const annotations = createAnnotationsController(vscode, {
+  runGit: async (cwd, args, options) =>
+    runGitCommand((await getGitApi())?.git?.path || 'git', cwd, args, options)
+});
 
 function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand('richdown.toggle', toggleMarkdownOpenMode));
@@ -151,6 +164,7 @@ function activate(context) {
   registerCommitDiffView(context);
   markdownQuality.register(context);
   aiReviewMarks.register(context);
+  annotations.register(context);
   void syncMarkdownEditorAssociations();
 }
 
@@ -1833,6 +1847,12 @@ class RichdownEditorProvider {
     richEditorSessions.set(documentKey, session);
     const aiReview = aiReviewMarks.attach(document, message => webviewPanel.webview.postMessage(message));
     webviewPanel.onDidDispose(() => aiReview.dispose());
+    const annotationOverlay = annotations.attach(
+      document,
+      message => webviewPanel.webview.postMessage(message),
+      { onDidChangeViewState: listener => webviewPanel.onDidChangeViewState(listener) }
+    );
+    webviewPanel.onDidDispose(() => annotationOverlay.dispose());
 
     webviewPanel.webview.html = getRichEditorHtml(
       this.context,
@@ -1844,7 +1864,7 @@ class RichdownEditorProvider {
       takePendingReveal(documentKey),
       // Pasted and dropped images are saved next to a document that has a
       // folder (see saveRichEditorAttachment); notes are embedded by name.
-      { saveAttachment: !document.isUntitled, readEmbed: true }
+      { saveAttachment: !document.isUntitled, readEmbed: true, annotations: true }
     );
     scheduleGitDiffUpdate(document.getText(), 0);
 
@@ -1919,6 +1939,7 @@ class RichdownEditorProvider {
     });
 
     webviewPanel.webview.onDidReceiveMessage(async event => {
+      annotationOverlay.handleMessage(event);
       if (aiReview.handleMessage(event)) {
         return;
       }

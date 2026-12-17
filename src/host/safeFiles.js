@@ -64,4 +64,53 @@ async function writeFileInsideRoot(root, filePath, text) {
   await fs.promises.writeFile(filePath, text, "utf8");
 }
 
-module.exports = { readFileInsideRoot, writeFileInsideRoot };
+// Checks that `target` is a folder (or, with `file`, a plain file) under
+// `root` reached without any symbolic link on the way, and that its real path
+// is still inside the root's. Rejects otherwise, and when it is missing.
+async function assertReachableInsideRoot(root, target, { file = false } = {}) {
+  if (!isInside(target, root) || target === root) {
+    throw new Error(`${target} is outside ${root}.`);
+  }
+  let current = root;
+  const segments = path.relative(root, target).split(path.sep).filter(Boolean);
+  for (const [index, segment] of segments.entries()) {
+    current = path.join(current, segment);
+    const info = await fs.promises.lstat(current);
+    const last = index === segments.length - 1;
+    if (info.isSymbolicLink()) {
+      throw new Error(`${current} is a symbolic link.`);
+    }
+    if ((last && file) ? !info.isFile() : !info.isDirectory()) {
+      throw new Error(`${current} is not a ${(last && file) ? "file" : "folder"}.`);
+    }
+  }
+  const [realRoot, realTarget] = await Promise.all([
+    fs.promises.realpath(root),
+    fs.promises.realpath(target),
+  ]);
+  if (!isInside(realTarget, realRoot)) {
+    throw new Error(`${target} is outside ${root}.`);
+  }
+}
+
+// The names of the plain files (not links, not folders) in `folder`, which
+// must be inside `root` with no symbolic link on the way.
+async function listFilesInsideRoot(root, folder) {
+  await assertReachableInsideRoot(root, folder);
+  const entries = await fs.promises.readdir(folder, { withFileTypes: true });
+  return entries.filter((entry) => entry.isFile()).map((entry) => entry.name);
+}
+
+// Reads a plain file inside `root`, refusing a symbolic link anywhere on the
+// way to it (readFileInsideRoot checks only the file itself).
+async function readFileStrictlyInsideRoot(root, filePath) {
+  await assertReachableInsideRoot(root, filePath, { file: true });
+  return fs.promises.readFile(filePath, "utf8");
+}
+
+module.exports = {
+  listFilesInsideRoot,
+  readFileInsideRoot,
+  readFileStrictlyInsideRoot,
+  writeFileInsideRoot,
+};
