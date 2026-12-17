@@ -16,12 +16,15 @@ const BOOLEAN_TOGGLES = {
   mathPreview: { label: "Math", message: "setMathPreview" },
   showWhitespace: { label: "Show whitespace", message: "setShowWhitespace" },
   aiReviewMarks: { label: "AI review marks", message: "setAiReviewMarks" },
+  annotationsVisible: { label: "Annotations", message: "setAnnotationsVisible" },
 };
 
 export function createSettingsMenuController({
   getSettings,
   postMessage,
   refreshDecorations,
+  // Hosts that send annotations (VS Code) get the switch that shows them.
+  hasAnnotations = () => false,
 }) {
   let lastActionKey = "";
   let lastActionTime = 0;
@@ -225,6 +228,7 @@ export function createSettingsMenuController({
         <div class="cm-settings-menu-title">Writing</div>
         ${renderToggle("showWhitespace", settings)}
         ${renderToggle("aiReviewMarks", settings)}
+        ${hasAnnotations() ? renderToggle("annotationsVisible", settings) : ""}
       </div>
       <div class="cm-settings-section">
         <div class="cm-settings-menu-title">Mermaid</div>

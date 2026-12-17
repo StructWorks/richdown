@@ -151,6 +151,23 @@
         "command": "richdown.markAiReviewed",
         "title": "Richdown: Mark AI-Written Lines as Reviewed",
         "shortTitle": "Mark AI Lines Reviewed"
+      },
+      {
+        "command": "richdown.toggleAnnotations",
+        "title": "Richdown: Toggle Annotations",
+        "shortTitle": "Toggle Annotations"
+      },
+      {
+        "command": "richdown.hideAnnotations",
+        "title": "Richdown: Hide Annotations",
+        "shortTitle": "Hide Annotations",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "richdown.showAnnotations",
+        "title": "Richdown: Show Annotations",
+        "shortTitle": "Show Annotations",
+        "icon": "$(eye-closed)"
       }
     ],
     "languages": [
@@ -344,6 +361,11 @@
           "default": [],
           "markdownDescription": "More names to recognize in `Co-Authored-By` (or `Generated-By`, `Assisted-By`) commit trailers as AI agents, besides the built-in ones (Claude, Copilot, Codex, Cursor, Gemini, Aider, Devin, Jules, Amp, Windsurf, Cline, Qwen, OpenHands, ChatGPT, OpenAI)."
         },
+        "richdown.annotations.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the red-pen notes and typed comments written on a Markdown file in Richdown on the web or on the iPad over the Rich Editor. They are read from `.richdown/annotations/<path of the file>/` in the repository (or the workspace folder) and are never changed by the editor."
+        },
         "richdown.lint.enabled": {
           "type": "boolean",
           "default": true,
@@ -383,6 +405,16 @@
           "command": "richdown.exportPdf",
           "when": "resourceExtname == .md || resourceExtname == .markdown",
           "group": "navigation@5"
+        },
+        {
+          "command": "richdown.hideAnnotations",
+          "when": "(resourceExtname == .md || resourceExtname == .markdown) && config.richdown.annotations.enabled",
+          "group": "navigation@6"
+        },
+        {
+          "command": "richdown.showAnnotations",
+          "when": "(resourceExtname == .md || resourceExtname == .markdown) && !config.richdown.annotations.enabled",
+          "group": "navigation@6"
         }
       ],
       "scm/title": [
@@ -479,6 +511,17 @@
         {
           "command": "richdown.markAiReviewed",
           "when": "resourceExtname == .md || resourceExtname == .markdown"
+        },
+        {
+          "command": "richdown.toggleAnnotations"
+        },
+        {
+          "command": "richdown.hideAnnotations",
+          "when": "config.richdown.annotations.enabled"
+        },
+        {
+          "command": "richdown.showAnnotations",
+          "when": "!config.richdown.annotations.enabled"
         }
       ]
     }

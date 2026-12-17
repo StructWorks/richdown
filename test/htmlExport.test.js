@@ -116,6 +116,7 @@ describe("createHtmlExport", () => {
       mathPreview: true,
       showWhitespace: false,
       aiReviewMarks: false,
+      annotationsVisible: false,
       previewWidth: "wide",
     });
   });

@@ -30,6 +30,7 @@ function createHtmlExport({
     // Writing aids stay in the editor.
     showWhitespace: false,
     aiReviewMarks: false,
+    annotationsVisible: false,
   };
 
   return `<!doctype html>

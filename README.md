@@ -110,6 +110,7 @@ Richdown works on any folder of Markdown. If your notes also live in Obsidian, i
 | `Richdown: Format Document` | Format with the rules in `.richdownrc.json` |
 | `Richdown: Create Formatter and Lint Configuration` | Create a `.richdownrc.json` that lists every rule |
 | `Richdown: Mark AI-Written Lines as Reviewed` | Mark every AI-written line of the current file as reviewed |
+| `Richdown: Toggle Annotations` | Show or hide red-pen notes and comments from Richdown on the web and the iPad (also the eye button in the editor title bar) |
 
 ## Settings
 
@@ -132,6 +133,7 @@ Richdown works on any folder of Markdown. If your notes also live in Obsidian, i
 | `richdown.attachments.linkFormat` | `markdown` | Link saved images as `![](path)` (`markdown`) or `![[name]]` (`wikilink`) |
 | `richdown.aiReview.enabled` | `true` | Mark AI-written lines nobody has reviewed yet |
 | `richdown.aiReview.trailers` | `[]` | More agent names to recognize in `Co-Authored-By` commit trailers |
+| `richdown.annotations.enabled` | `true` | Show red-pen notes and typed comments from `.richdown/annotations/` over the Rich Editor |
 | `richdown.lint.enabled` | `true` | Check Markdown and report problems |
 | `richdown.formatOnSave` | `false` | Format when saving (not on auto save after a delay) |
 
