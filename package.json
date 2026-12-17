@@ -2,7 +2,7 @@
   "name": "richdown",
   "displayName": "Richdown",
   "description": "Treat Markdown as a real document in VS Code — inline rich editing, rendered Git diffs for AI-written specs, editable Mermaid & tables, and iPad red-pen review via MCP.",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "publisher": "mytooyodev",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
