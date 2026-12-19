@@ -7,6 +7,7 @@ import { createOutlineNavigation } from "../src/rich-editor/presentation/outline
 import { createSettingsMenuController } from "../src/rich-editor/presentation/settings/settingsMenu.js";
 import { defaultPreviewSettings } from "./helpers/previewHarness.js";
 import { createPreviewHarness } from "./helpers/previewHarness.js";
+import { addedThemeNames, addedThemes } from "./helpers/addedThemePalettes.js";
 
 let harness;
 
@@ -242,7 +243,7 @@ describe("settings menu", () => {
   });
 
   it("lists every contributed option", () => {
-    expect(document.querySelectorAll("[data-theme]")).toHaveLength(7);
+    expect(document.querySelectorAll("[data-theme]")).toHaveLength(17);
     expect(document.querySelectorAll("[data-preview-width]")).toHaveLength(2);
     expect(document.querySelectorAll("[data-mermaid-size]")).toHaveLength(3);
   });
@@ -264,6 +265,19 @@ describe("settings menu", () => {
       theme: "midnight",
     });
     expect(document.querySelector(".cm-settings-menu").hidden).toBe(true);
+  });
+
+  // STR-83: the added themes can be picked from the menu like the others.
+  it.each(addedThemeNames)("applies the added theme %s from the menu", (name) => {
+    expect(item(`[data-theme="${name}"]`).textContent).toContain(addedThemes[name].label);
+    click(item(`[data-theme="${name}"]`));
+
+    expect(settings.richTheme).toBe(name);
+    expect(document.documentElement.dataset.richTheme).toBe(name);
+    expect(document.documentElement.style.getPropertyValue("--rip-bg")).toBe(
+      addedThemes[name].bg,
+    );
+    expect(postMessage).toHaveBeenCalledWith({ type: "setTheme", theme: name });
   });
 
   it("marks the active theme with a check", () => {

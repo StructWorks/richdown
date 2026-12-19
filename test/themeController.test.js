@@ -12,9 +12,20 @@ import {
   getThemeOptions,
 } from "../src/rich-editor/presentation/settings/themeController.js";
 import { createEditorThemeExtension } from "../src/rich-editor/presentation/styles/editorTheme.js";
+import { injectStyles } from "../src/rich-editor/presentation/styles/globalStyles.js";
+import {
+  addedDarkThemeNames,
+  addedLightThemes,
+  addedThemeNames,
+  addedThemes,
+  cssVariable,
+  derivedPaletteKeys,
+  fixedPalette,
+} from "./helpers/addedThemePalettes.js";
 
 const require = createRequire(import.meta.url);
 const packageJson = require("../package.json");
+const orcaManifest = require("../orca/orca-plugin.json");
 const contributed = packageJson.contributes.configuration.properties;
 
 beforeEach(() => {
@@ -123,6 +134,107 @@ describe("settings menu options", () => {
       for (const option of getOptions()) {
         expect(option.label).toBeTruthy();
       }
+    }
+  });
+});
+
+// STR-83: five light and five dark themes added beside the original seven.
+describe("added themes", () => {
+  it.each(addedThemeNames)("writes the fixed palette of %s as CSS variables", (name) => {
+    applyTheme(name);
+    const root = document.documentElement;
+
+    expect(root.dataset.richTheme).toBe(name);
+    for (const [key, value] of Object.entries(fixedPalette(name))) {
+      expect(root.style.getPropertyValue(cssVariable(key)), key).toBe(value);
+    }
+  });
+
+  it.each(addedThemeNames)("fills in every palette variable for %s", (name) => {
+    const ripVariables = () =>
+      [...document.documentElement.style]
+        .filter((property) => property.startsWith("--rip-"))
+        .sort();
+    applyTheme("default");
+    const defaultVariables = ripVariables();
+    document.documentElement.removeAttribute("style");
+
+    // The same 22 colors as the original themes, so nothing is left over from
+    // the previous theme when switching.
+    applyTheme(name);
+    expect(ripVariables()).toEqual(defaultVariables);
+    expect(ripVariables()).toHaveLength(22);
+
+    for (const key of derivedPaletteKeys) {
+      expect(
+        document.documentElement.style.getPropertyValue(cssVariable(key)),
+        key,
+      ).toMatch(/^(#[0-9a-f]{6}|color-mix\(in srgb, #[0-9a-f]{6} \d+%, #[0-9a-f]{6}\))$/);
+    }
+    // The selection is the theme's accent laid over its own background.
+    expect(
+      document.documentElement.style.getPropertyValue("--rip-selection"),
+    ).toMatch(
+      new RegExp(`^color-mix\\(in srgb, ${addedThemes[name].accent} \\d+%, ${addedThemes[name].bg}\\)$`),
+    );
+  });
+
+  it("writes text and code colors that differ from the background", () => {
+    for (const name of addedThemeNames) {
+      applyTheme(name);
+      const style = document.documentElement.style;
+      for (const key of ["fg", "syntaxPurple", "syntaxOrange", "syntaxGreen", "syntaxBlue", "danger"]) {
+        expect(style.getPropertyValue(cssVariable(key)), `${name} ${key}`).not.toBe(
+          style.getPropertyValue("--rip-bg"),
+        );
+      }
+    }
+  });
+
+  it("lists every added theme in the settings menu with its name", () => {
+    const options = getThemeOptions();
+    for (const name of addedThemeNames) {
+      expect(options).toContainEqual({ value: name, label: addedThemes[name].label });
+    }
+    expect(new Set(options.map((option) => option.value)).size).toBe(options.length);
+    expect(options).toHaveLength(17);
+  });
+
+  it("contributes every added theme to the VS Code setting with a description", () => {
+    const setting = contributed["richdown.richTheme"];
+    for (const name of addedThemeNames) {
+      expect(setting.enum).toContain(name);
+    }
+    expect(setting.enumDescriptions).toHaveLength(setting.enum.length);
+    for (const description of setting.enumDescriptions) {
+      expect(description).toBeTruthy();
+    }
+    expect(new Set(setting.enumDescriptions).size).toBe(setting.enumDescriptions.length);
+  });
+
+  it("offers the same themes in the Orca plugin setting", () => {
+    const setting = orcaManifest.contributes.settings.find(
+      (entry) => entry.key === "richTheme",
+    );
+    expect(setting.enum).toEqual(contributed["richdown.richTheme"].enum);
+    expect(setting.enumLabels).toHaveLength(setting.enum.length);
+    for (const name of addedThemeNames) {
+      expect(setting.enumLabels[setting.enum.indexOf(name)]).toBe(addedThemes[name].label);
+    }
+  });
+
+  it("paints the Mermaid dropdowns dark in the added dark themes only", () => {
+    document.querySelector("#richdown-global-styles")?.remove();
+    injectStyles();
+    const css = document.querySelector("#richdown-global-styles").textContent;
+    const darkRule = css.match(/([^{}]*)\{\s*color-scheme: dark;\s*\}/)[1];
+
+    for (const name of addedDarkThemeNames) {
+      expect(darkRule).toContain(`:root[data-rich-theme="${name}"] .cm-mermaid-surface-select`);
+      expect(darkRule).toContain(`:root[data-rich-theme="${name}"] select.cm-mermaid-table-input`);
+    }
+    for (const name of Object.keys(addedLightThemes)) {
+      expect(darkRule).not.toContain(`"${name}"`);
     }
   });
 });

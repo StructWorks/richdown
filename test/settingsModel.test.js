@@ -9,7 +9,9 @@ import {
   normalizePreviewWidth,
   normalizeRichEditorSettings,
   previewWidths,
+  richThemes,
 } from "../src/rich-editor/domain/settingsModel.js";
+import { addedThemeNames } from "./helpers/addedThemePalettes.js";
 
 const defaults = {
   richTheme: "default",
@@ -151,6 +153,33 @@ describe("hasPreviewSettingChanged", () => {
       hasPreviewSettingChanged(
         defaults,
         normalizeRichEditorSettings({ ...defaults, [key]: value }),
+      ),
+    ).toBe(false);
+  });
+});
+
+// STR-83: five light and five dark themes added beside the original seven.
+describe("added themes", () => {
+  it("are known theme values", () => {
+    for (const name of addedThemeNames) {
+      expect(richThemes).toContain(name);
+    }
+    expect(new Set(richThemes).size).toBe(richThemes.length);
+    expect(richThemes).toHaveLength(17);
+  });
+
+  it.each(addedThemeNames)("keeps %s through normalization", (name) => {
+    expect(normalizeRichEditorSettings({ richTheme: name })).toEqual({
+      ...defaults,
+      richTheme: name,
+    });
+  });
+
+  it.each(addedThemeNames)("does not rebuild previews when switching to %s", (name) => {
+    expect(
+      hasPreviewSettingChanged(
+        defaults,
+        normalizeRichEditorSettings({ ...defaults, richTheme: name }),
       ),
     ).toBe(false);
   });

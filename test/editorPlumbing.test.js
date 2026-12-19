@@ -20,6 +20,17 @@ import {
 } from "../src/rich-diff/presentation/theme.js";
 import { tomlLanguage } from "../src/rich-diff/presentation/highlight/tomlLanguage.js";
 import { defaultPreviewSettings } from "./helpers/previewHarness.js";
+import {
+  addedThemeNames,
+  cssVariable,
+  derivedPaletteKeys,
+  diffOnlyOmits,
+  fixedPalette,
+} from "./helpers/addedThemePalettes.js";
+import {
+  applyTheme as applyEditorTheme,
+  getThemeOptions,
+} from "../src/rich-editor/presentation/settings/themeController.js";
 
 const views = [];
 
@@ -140,6 +151,56 @@ describe("applySettingsPatch", () => {
 });
 
 describe("rich diff theme", () => {
+  // STR-83: the diff accepts and paints every theme the editor offers.
+  it("knows every theme the editor offers", () => {
+    for (const { value } of getThemeOptions()) {
+      expect(normalizeDiffSettings({ richTheme: value })).toEqual({ richTheme: value });
+    }
+  });
+
+  it.each(addedThemeNames)("keeps the added theme %s", (name) => {
+    expect(normalizeDiffSettings({ richTheme: name })).toEqual({ richTheme: name });
+  });
+
+  it.each(addedThemeNames)("writes the fixed palette of %s as CSS variables", (name) => {
+    document.documentElement.removeAttribute("style");
+    applyDiffTheme(name);
+    const style = document.documentElement.style;
+
+    expect(document.documentElement.dataset.richTheme).toBe(name);
+    for (const [key, value] of Object.entries(fixedPalette(name))) {
+      if (diffOnlyOmits.includes(key)) {
+        continue;
+      }
+      expect(style.getPropertyValue(cssVariable(key)), key).toBe(value);
+    }
+    for (const key of derivedPaletteKeys.filter((key) => !diffOnlyOmits.includes(key))) {
+      expect(style.getPropertyValue(cssVariable(key)), key).toMatch(/^#[0-9a-f]{6}$/);
+    }
+  });
+
+  it.each(addedThemeNames)("paints the same %s colors as the editor", (name) => {
+    document.documentElement.removeAttribute("style");
+    applyEditorTheme(name);
+    const editorValues = Object.fromEntries(
+      [...document.documentElement.style].map((property) => [
+        property,
+        document.documentElement.style.getPropertyValue(property),
+      ]),
+    );
+    document.documentElement.removeAttribute("style");
+    applyDiffTheme(name);
+    const diffProperties = [...document.documentElement.style];
+
+    // The editor's 22 colors less selection, caret and alternate rows.
+    expect(diffProperties).toHaveLength(19);
+    for (const property of diffProperties) {
+      expect(document.documentElement.style.getPropertyValue(property), property).toBe(
+        editorValues[property],
+      );
+    }
+  });
+
   it("keeps a known theme and rejects anything else", () => {
     expect(normalizeDiffSettings({ richTheme: "midnight" })).toEqual({
       richTheme: "midnight",

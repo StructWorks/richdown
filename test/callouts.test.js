@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { findCallouts, parseCalloutMarker } from "../src/markdown/callouts.js";
+import {
+  calloutThemeCss,
+  darkThemeSelectors,
+  findCallouts,
+  parseCalloutMarker,
+} from "../src/markdown/callouts.js";
+import { addedDarkThemeNames, addedLightThemes } from "./helpers/addedThemePalettes.js";
 import { createMarkdownRenderer } from "../src/rich-diff/presentation/markdownRenderer.js";
 import { createPreviewHarness } from "./helpers/previewHarness.js";
 
@@ -235,5 +241,19 @@ describe("callouts in the Richdown diff", () => {
 
   it("leaves plain quotes as quotes", () => {
     expect(renderAll(["> just a quote"])[0]).toContain("rdiff-quote");
+  });
+});
+
+// STR-83: callouts take their dark colors in the added dark themes too.
+describe("dark theme selectors", () => {
+  it.each(addedDarkThemeNames)("treat %s as a dark page", (name) => {
+    expect(darkThemeSelectors).toContain(`:root[data-rich-theme="${name}"]`);
+    expect(calloutThemeCss(darkThemeSelectors)).toContain(`:root[data-rich-theme="${name}"]`);
+  });
+
+  it("leave the added light themes on the light callout colors", () => {
+    for (const name of Object.keys(addedLightThemes)) {
+      expect(darkThemeSelectors.join("\n")).not.toContain(`"${name}"`);
+    }
   });
 });

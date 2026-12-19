@@ -62,7 +62,10 @@ const markdownFileEditorAssociationPatterns = markdownFileEditorAssociationSchem
   scheme => markdownFileEditorAssociationExtensions.map(extension => `${scheme}:/**/*.${extension}`)
 );
 const markdownDiffEditorAssociationPatterns = ['*.md', '*.markdown'];
-const richThemeValues = ['default', 'midnight', 'graphite', 'forest', 'ivory', 'paper', 'solar'];
+const richThemeValues = [
+  'default', 'midnight', 'graphite', 'forest', 'carbon', 'rose', 'amethyst', 'abyss', 'mocha',
+  'ivory', 'paper', 'solar', 'ink', 'sakura', 'lavender', 'sage', 'mist'
+];
 const mermaidPreviewSizeValues = ['source', 'readable', 'large'];
 const previewWidthValues = ['default', 'wide'];
 // Richdown editors by document uri, so the host can reach a webview that is
