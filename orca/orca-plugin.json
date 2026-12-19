@@ -51,18 +51,38 @@
           "midnight",
           "graphite",
           "forest",
+          "carbon",
+          "rose",
+          "amethyst",
+          "abyss",
+          "mocha",
           "ivory",
           "paper",
-          "solar"
+          "solar",
+          "ink",
+          "sakura",
+          "lavender",
+          "sage",
+          "mist"
         ],
         "enumLabels": [
           "Default (follow Orca's theme)",
           "Midnight",
           "Graphite",
           "Forest",
+          "Carbon",
+          "Rose",
+          "Amethyst",
+          "Abyss",
+          "Mocha",
           "Ivory",
           "Paper",
-          "Solar"
+          "Solar",
+          "Ink",
+          "Sakura",
+          "Lavender",
+          "Sage",
+          "Mist"
         ]
       },
       {

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 const require = createRequire(import.meta.url);
+const packageJson = require("../package.json");
 const {
   createRichEditorSettingMessages,
   saveRichEditorSettingMessage,
@@ -114,6 +115,14 @@ describe("extension.js", () => {
     path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "extension.js"),
     "utf8",
   );
+
+  // The theme picked in the settings menu is saved only when the host knows
+  // it, so the host's list must match the contributed setting (STR-83).
+  it("accepts every contributed theme from the settings menu", () => {
+    const list = source.match(/const richThemeValues = \[([^\]]*)\];/)[1];
+    const values = [...list.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+    expect(values).toEqual(packageJson.contributes.configuration.properties["richdown.richTheme"].enum);
+  });
 
   it("saves the annotations switch from the settings menu with annotations.setEnabled", () => {
     expect(source).toMatch(

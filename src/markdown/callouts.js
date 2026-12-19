@@ -220,6 +220,11 @@ export const darkThemeSelectors = [
   ':root[data-rich-theme="midnight"]',
   ':root[data-rich-theme="graphite"]',
   ':root[data-rich-theme="forest"]',
+  ':root[data-rich-theme="carbon"]',
+  ':root[data-rich-theme="rose"]',
+  ':root[data-rich-theme="amethyst"]',
+  ':root[data-rich-theme="abyss"]',
+  ':root[data-rich-theme="mocha"]',
   ':root[data-rich-theme="default"] body.vscode-dark',
   ':root[data-rich-theme="default"] body.vscode-high-contrast:not(.vscode-high-contrast-light)',
 ];

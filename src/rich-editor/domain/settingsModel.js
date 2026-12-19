@@ -3,9 +3,19 @@ export const richThemes = [
   "midnight",
   "graphite",
   "forest",
+  "carbon",
+  "rose",
+  "amethyst",
+  "abyss",
+  "mocha",
   "ivory",
   "paper",
   "solar",
+  "ink",
+  "sakura",
+  "lavender",
+  "sage",
+  "mist",
 ];
 export const mermaidPreviewSizes = ["source", "readable", "large"];
 export const previewWidths = ["default", "wide"];
